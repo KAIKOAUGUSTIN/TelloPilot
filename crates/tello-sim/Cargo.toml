@@ -1,6 +1,6 @@
 [package]
 name = "tello-sim"
-description = "Simulador de Tello para desenvolvimento e testes sem o drone"
+description = "Tello simulator for development and tests without the drone"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

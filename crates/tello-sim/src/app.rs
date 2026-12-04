@@ -33,9 +33,8 @@ impl Inner {
     pub(crate) fn handle_app(self: &Arc<Self>, data: &[u8], from: SocketAddr) {
         if let Some(port) = data.strip_prefix(b"conn_req:") {
             let mut st = self.state.lock().unwrap();
-            st.app_mode = true;
             st.client = Some(from);
-            st.app_video_port = match port {
+            st.video_port = match port {
                 [a, b, ..] => u16::from_le_bytes([*a, *b]),
                 _ => 6038,
             };
@@ -58,11 +57,11 @@ impl Inner {
             return;
         }
         let Ok(p) = Packet::decode(data) else {
-            self.note("pacote inválido");
+            self.note("invalid packet");
             return;
         };
         let mut st = self.state.lock().unwrap();
-        if !st.app_mode {
+        if st.client.is_none() {
             return;
         }
         st.last_cmd = Instant::now();

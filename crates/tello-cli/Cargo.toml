@@ -1,6 +1,6 @@
 [package]
 name = "tello-cli"
-description = "Diagnóstico e console de comandos do Tello"
+description = "Tello connection check"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
