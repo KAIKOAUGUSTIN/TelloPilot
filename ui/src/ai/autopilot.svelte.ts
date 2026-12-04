@@ -53,16 +53,16 @@ let stops: (() => void)[] = [];
 
 function note(text: string): void {
   void backendRef()
-    ?.logNote(`IA: ${text}`)
+    ?.logNote(`AI: ${text}`)
     .catch(() => {});
 }
 
 /** Motivo para a IA não poder comandar agora (seguir ou gestos), ou `null`. */
 export function aiBlocker(): string | null {
-  if (!settings.aiEnabled) return 'Ative a IA em Configurações';
-  if (ai.status !== 'ready') return ai.status === 'loading' ? 'A IA ainda está carregando' : 'A IA não está funcionando';
-  if (drone.conn !== 'connected') return 'Conecte ao drone';
-  if (!drone.videoOn) return 'Ligue o vídeo';
+  if (!settings.aiEnabled) return 'Turn on AI in Settings';
+  if (ai.status !== 'ready') return ai.status === 'loading' ? 'AI is still loading' : 'AI is not working';
+  if (drone.conn !== 'connected') return 'Connect to the drone';
+  if (!drone.videoOn) return 'Turn on the video';
   return null;
 }
 
@@ -71,14 +71,14 @@ export function toggleFollow(): void {
   if (autopilot.follow) return stopAutopilot(undefined, 'info');
   if (autopilot.selecting) return void (autopilot.selecting = false);
   const why = aiBlocker();
-  if (why) return void toast('warn', 'Não deu para seguir', why);
+  if (why) return void toast('warn', "Can't follow", why);
   autopilot.selecting = true;
 }
 
 /** Toque na tela durante a escolha (coordenadas em fração do quadro). */
 export function selectAt(x: number, y: number): void {
   const d = pickAt(ai.detections, x, y);
-  if (!d) return void toast('info', 'Nada aqui', 'Toque numa caixa cinza ou arraste em volta do que quer seguir.');
+  if (!d) return void toast('info', 'Nothing here', 'Tap a gray box, or drag around what you want to follow.');
   lock(d, d.category, ai.detectionsTs);
 }
 
@@ -112,15 +112,15 @@ function lock(box: Box, category: string | null, seenAt: number): void {
   });
   stops = [
     onResult(step),
-    onManual(() => stopAutopilot('Controle manual', 'info')),
+    onManual(() => stopAutopilot('Manual control', 'info')),
     (() => {
       const timer = window.setInterval(watch, WATCH_MS);
       return () => clearInterval(timer);
     })(),
   ];
-  note(`alvo travado: ${tracker.label}`);
+  note(`target locked: ${tracker.label}`);
   if (isFlying()) activate();
-  else toast('ok', `Alvo travado: ${tracker.label}`, 'Decole para seguir. Qualquer toque nos controles devolve o comando.');
+  else toast('ok', `Target locked: ${tracker.label}`, 'Take off to follow. Touching any control gives you back control.');
 }
 
 /** No ar e com o alvo visível: passa a seguir, mantendo o tamanho de agora. */
@@ -129,9 +129,9 @@ function activate(): void {
   controller = new FollowController(tracker.estimate().size);
   autopilot.active = true;
   const d = autopilot.distanceM;
-  const where = d ? `Mantendo uns ${d.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m. ` : '';
-  toast('ok', `Seguindo: ${tracker.label}`, `${where}Qualquer toque nos controles devolve o comando.`);
-  note(`seguir ligado: ${tracker.label}${d ? ` (~${d.toFixed(1)} m)` : ''}`);
+  const where = d ? `Keeping about ${d.toFixed(1)} m. ` : '';
+  toast('ok', `Following: ${tracker.label}`, `${where}Touching any control gives you back control.`);
+  note(`follow on: ${tracker.label}${d ? ` (~${d.toFixed(1)} m)` : ''}`);
 }
 
 /** Desliga a IA e devolve o comando (sticks no centro). Sem motivo = pedido do usuário. */
@@ -157,8 +157,8 @@ export function stopAutopilot(reason?: string, kind: ToastKind = 'warn'): void {
   });
   // Pedido do próprio usuário dispensa aviso (o botão já mostra); no celular o
   // aviso ainda cobriria o vídeo na hora de escolher outro alvo.
-  if (reason) toast(kind, wasActive ? 'Seguir desligado' : 'Alvo solto', reason);
-  note(`seguir desligado${reason ? `: ${reason}` : ''}`);
+  if (reason) toast(kind, wasActive ? 'Follow off' : 'Target released', reason);
+  note(`follow off${reason ? `: ${reason}` : ''}`);
 }
 
 /** A cada análise: atualiza o alvo e, no ar, calcula os sticks. */
@@ -170,7 +170,7 @@ function step(r: AiResult): void {
   autopilot.box = tracker.box;
   if (seen) autopilot.distanceM = distanceM(seen, tracker.category);
   autopilot.lost = !seen;
-  if (tracker.lostFor(r.ts) > GIVE_UP_MS) return stopAutopilot('O alvo sumiu da imagem');
+  if (tracker.lostFor(r.ts) > GIVE_UP_MS) return stopAutopilot('The target left the picture');
   if (!isFlying()) return;
   if (!controller) {
     if (!seen) return;
@@ -195,17 +195,17 @@ function step(r: AiResult): void {
 /** Confere o que não depende das análises. */
 function watch(): void {
   const now = performance.now();
-  if (!settings.aiEnabled) return stopAutopilot('IA desligada');
-  if (ai.status !== 'ready') return stopAutopilot('A IA parou');
-  if (drone.conn !== 'connected') return stopAutopilot('Conexão encerrada');
-  if (drone.linkLost || drone.reconnecting) return stopAutopilot('Sinal do drone perdido');
-  if (!drone.videoOn) return stopAutopilot('Vídeo desligado');
-  if (!input.focused) return stopAutopilot(platform.mobile ? 'App em segundo plano' : 'Janela sem foco');
+  if (!settings.aiEnabled) return stopAutopilot('AI turned off');
+  if (ai.status !== 'ready') return stopAutopilot('AI stopped');
+  if (drone.conn !== 'connected') return stopAutopilot('Drone link lost');
+  if (drone.linkLost) return stopAutopilot('Drone link lost');
+  if (!drone.videoOn) return stopAutopilot('Video turned off');
+  if (!input.focused) return stopAutopilot(platform.mobile ? 'App in the background' : 'Window lost focus');
   if (!autopilot.active) return;
-  if (!isFlying()) return stopAutopilot('O drone não está voando');
+  if (!isFlying()) return stopAutopilot('The drone is not flying');
   if (ai.hz < MIN_HZ) {
     slowSince ??= now;
-    if (now - slowSince > SLOW_GRACE_MS) return stopAutopilot(`Análises lentas demais (${ai.hz}/s)`);
+    if (now - slowSince > SLOW_GRACE_MS) return stopAutopilot(`Analysis too slow (${ai.hz}/s)`);
   } else {
     slowSince = null;
   }

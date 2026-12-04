@@ -10,7 +10,7 @@
 
   let base: HTMLDivElement;
   let pointer: number | null = $state(null);
-  const knob = $derived(size * 0.38);
+  const knob = $derived(size * 0.3);
   const travel = $derived((size - knob) / 2);
 
   function update(e: PointerEvent) {
@@ -83,22 +83,21 @@
     display: grid;
     place-items: center;
     border-radius: 50%;
-    border: 1px solid rgb(255 255 255 / 0.18);
-    background: radial-gradient(circle, rgb(10 14 20 / 0.25), rgb(10 14 20 / 0.55));
-    backdrop-filter: blur(6px);
+    border: 1px solid rgb(255 255 255 / 0.35);
+    background: rgb(0 0 0 / 0.28);
     touch-action: none;
     cursor: grab;
-    transition: border-color 0.15s;
+    transition: border-color 0.12s;
   }
 
   .base.active {
-    border-color: var(--accent);
+    border-color: rgb(255 255 255 / 0.75);
     cursor: grabbing;
   }
 
   .cross {
     position: absolute;
-    background: rgb(255 255 255 / 0.1);
+    background: rgb(255 255 255 / 0.18);
   }
 
   .cross.h {
@@ -114,10 +113,8 @@
   .knob {
     position: absolute;
     border-radius: 50%;
-    background: radial-gradient(circle at 35% 30%, #e6fbff, var(--accent) 60%, var(--accent-strong));
-    box-shadow:
-      0 4px 14px rgb(0 0 0 / 0.45),
-      0 0 18px rgb(45 212 238 / 0.35);
+    background: #f2f2f2;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
   }
 
   .base:not(.active) .knob {
@@ -125,13 +122,8 @@
   }
 
   .caption {
-    padding: 3px 9px;
-    border-radius: 999px;
-    background: var(--glass);
     color: var(--hud-dim);
     font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    text-shadow: var(--hud-shadow);
   }
 </style>

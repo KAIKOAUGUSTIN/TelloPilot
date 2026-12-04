@@ -1,9 +1,9 @@
 // Preferências do usuário, salvas no navegador do app (localStorage).
 
-import type { Protocol, Safety, VideoPolicy } from './types';
+import type { Safety, VideoPolicy } from './types';
 
 export interface Settings {
-  protocol: Protocol;
+  /** 192.168.10.1 no drone de verdade; 127.0.0.1 no simulador. */
   droneIp: string;
   beginner: boolean;
   stickLimitPct: number;
@@ -15,7 +15,7 @@ export interface Settings {
   expo: number;
   invertPitch: boolean;
   autoStartVideo: boolean;
-  /** Ajusta a taxa do vídeo pela perda de pacotes (modo App). */
+  /** Ajusta a taxa do vídeo pela perda de pacotes. */
   adaptiveVideo: boolean;
   /** Teto (adaptativo) ou nível fixo da taxa: 0 = automático do drone, 1..5. */
   videoLevel: number;
@@ -27,9 +27,11 @@ export interface Settings {
   aiAcknowledged: boolean;
 }
 
+export const DRONE_IP = '192.168.10.1';
+export const SIMULATOR_IP = '127.0.0.1';
+
 const DEFAULTS: Settings = {
-  protocol: 'sdk',
-  droneIp: '192.168.10.1',
+  droneIp: DRONE_IP,
   beginner: true,
   stickLimitPct: 100,
   maxHeightM: 10,
@@ -52,7 +54,11 @@ const KEY = 'tello-pilot.settings.v1';
 function load(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...DEFAULTS, ...JSON.parse(raw) };
+    // Só as chaves conhecidas: as de versões antigas (ex.: `protocol`) ficam para trás.
+    if (raw) {
+      const saved = Object.entries(JSON.parse(raw)).filter(([k]) => k in DEFAULTS);
+      return { ...DEFAULTS, ...Object.fromEntries(saved) };
+    }
   } catch {
     // armazenamento indisponível: usa os padrões
   }

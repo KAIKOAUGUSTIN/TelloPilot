@@ -14,12 +14,10 @@
   const SHOWN = 400;
   type Filter = 'all' | LogEntry['ch'];
   const FILTERS: [Filter, string][] = [
-    ['all', 'Tudo'],
-    ['cmd', 'Comandos'],
-    ['state', 'Estado'],
-    ['video', 'Vídeo'],
-    ['app', 'App'],
-    ['core', 'Núcleo'],
+    ['all', 'All'],
+    ['app', 'Protocol'],
+    ['video', 'Video'],
+    ['core', 'Core'],
   ];
 
   let entries: LogEntry[] = $state([]);
@@ -60,10 +58,10 @@
     try {
       const b = await initDrone();
       const path = await b.exportLog(stamp());
-      toast('ok', 'Log exportado', path);
+      toast('ok', 'Log exported', path);
       if (b.kind === 'tauri' && !platform.mobile) void b.openFolder('logs').catch(() => {});
     } catch (e) {
-      toast('error', 'Falha ao exportar o log', errorText(e));
+      toast('error', "Couldn't export the log", errorText(e));
     }
   }
 
@@ -73,9 +71,9 @@
 </script>
 
 {#if open}
-  <div class="log" class:compact={platform.compact} role="region" aria-label="Log de comunicação">
+  <div class="log" class:compact={platform.compact} role="region" aria-label="Communication log">
     <header>
-      <h2><Icon name="bug" size={16} /> Caixa-preta</h2>
+      <h2><Icon name="bug" size={16} /> Log</h2>
       <div class="filters">
         {#each FILTERS as [id, name] (id)}
           <button class:sel={filter === id} onclick={() => (filter = id)}>{name}</button>
@@ -84,10 +82,10 @@
       <div class="spacer"></div>
       <button class="btn ghost" onclick={() => (paused = !paused)}>
         <Icon name={paused ? 'circle-dot' : 'pause'} size={15} />
-        {paused ? 'Continuar' : 'Pausar'}
+        {paused ? 'Resume' : 'Pause'}
       </button>
-      <button class="btn" onclick={exportLog}><Icon name="download" size={15} /> Exportar log</button>
-      <button class="icon-btn" aria-label="Fechar" onclick={() => (open = false)}><Icon name="x" /></button>
+      <button class="btn" onclick={exportLog}><Icon name="download" size={15} /> Export log</button>
+      <button class="icon-btn" aria-label="Close" onclick={() => (open = false)}><Icon name="x" /></button>
     </header>
     <div class="list" bind:this={list}>
       {#each visible as e, i (i)}
@@ -98,7 +96,7 @@
           <span class="text">{e.text}{#if e.hex}<span class="hex">{e.hex}</span>{/if}</span>
         </div>
       {:else}
-        <p class="empty">Nenhuma mensagem ainda.</p>
+        <p class="empty">No messages yet.</p>
       {/each}
     </div>
   </div>
@@ -115,8 +113,8 @@
     flex-direction: column;
     height: min(42vh, 420px);
     border-top: 1px solid var(--border-strong);
-    background: rgb(8 11 16 / 0.97);
-    box-shadow: 0 -10px 30px rgb(0 0 0 / 0.4);
+    background: rgb(11 11 12 / 0.98);
+    box-shadow: 0 -8px 24px rgb(0 0 0 / 0.45);
   }
 
   header {
@@ -133,29 +131,35 @@
     gap: 8px;
     margin: 0;
     font-size: 14px;
+    font-weight: 600;
   }
 
+  /* Controle segmentado. */
   .filters {
     display: flex;
-    gap: 4px;
     margin-left: 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
   }
 
   .filters button {
     padding: 4px 10px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
+    border: 0;
+    border-left: 1px solid var(--border-strong);
     background: transparent;
     color: var(--text-2);
     font-size: 12px;
-    font-weight: 600;
     cursor: pointer;
   }
 
+  .filters button:first-child {
+    border-left: 0;
+  }
+
   .filters button.sel {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-    color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
   }
 
   .spacer {
@@ -183,7 +187,7 @@
   }
 
   .tx .dir {
-    color: var(--accent);
+    color: var(--text);
   }
 
   .rx .dir {

@@ -1,12 +1,9 @@
 import type {
   Action,
-  Capabilities,
   Config,
   DroneEvent,
   LogEntry,
-  NetworkCheck,
   PlatformInfo,
-  Protocol,
   RecordingResult,
   Safety,
   Sticks,
@@ -21,9 +18,12 @@ type Unsubscribe = () => void;
 export interface Backend {
   readonly kind: 'tauri' | 'mock';
   platform(): Promise<PlatformInfo>;
-  networkCheck(ip: string): Promise<NetworkCheck>;
-  connect(protocol: Protocol, config: Config): Promise<Capabilities>;
-  disconnect(): Promise<void>;
+  /**
+   * Começa (ou recomeça) a sessão: o núcleo procura o drone em segundo plano e
+   * conecta sozinho quando o aparelho entra no Wi-Fi dele. O andamento chega
+   * pelos eventos `searching` e `connected`.
+   */
+  start(config: Config): Promise<void>;
   action(action: Action): Promise<string>;
   setSticks(sticks: Sticks): void;
   setSafety(safety: Safety): void;
@@ -34,7 +34,6 @@ export interface Backend {
   onCloseRequest(cb: () => void): Unsubscribe;
   logSnapshot(): Promise<LogEntry[]>;
   exportLog(stamp: string): Promise<string>;
-  saveSnapshot(png: Uint8Array, stamp: string): Promise<string>;
   /** Começa a gravar o vídeo em MP4; devolve o caminho do arquivo. */
   startRecording(stamp: string): Promise<string>;
   stopRecording(): Promise<RecordingResult>;

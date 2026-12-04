@@ -2,7 +2,7 @@
   import { elapsed } from '../lib/clock.svelte';
   import { hold } from '../lib/commands.svelte';
   import { CONDITIONS } from '../lib/conditions';
-  import { drone, isFlying } from '../lib/drone.svelte';
+  import { drone, isFlying, showLinkPanel } from '../lib/drone.svelte';
   import { groundSpeed, meters, num } from '../lib/format';
   import { platform } from '../lib/platform.svelte';
   import { safetyFromSettings, settings } from '../lib/settings.svelte';
@@ -23,6 +23,8 @@
   const maxHeight = $derived(safetyFromSettings(settings).max_height_cm ?? 1000);
   const heightPct = $derived(Math.max(0, Math.min(100, ((t?.height_cm ?? 0) / maxHeight) * 100)));
   const climb = $derived(t?.speed_z === null || t?.speed_z === undefined ? null : -t.speed_z / 10);
+  // Sem link e no ar: o painel de procura não cobre o vídeo, então o aviso fica aqui.
+  const relinking = $derived(drone.conn === 'searching' && !showLinkPanel());
 
   // Fita de rumo: marcas a cada 15° ao redor do rumo atual.
   const ticks = $derived.by(() => {
@@ -34,140 +36,142 @@
     return out;
   });
 
-  const stateLabel = $derived(drone.busy ?? (flying ? 'Voando' : 'No chão'));
+  const stateLabel = $derived(drone.busy ?? (flying ? 'Flying' : 'Landed'));
 </script>
 
 <div class="hud" class:compact={platform.compact} aria-hidden="true">
   <div class="top">
-    <span class="pill" class:air={flying} class:busy={!!drone.busy}>
-      {#if drone.busy}<Icon name="refresh-ccw" size={14} class="spin" />{/if}
-      {stateLabel}
-    </span>
+    {#if drone.conn === 'connected' || relinking}
+      <span class="tag state" class:air={flying} class:busy={!!drone.busy}>
+        {#if drone.busy}<Icon name="refresh-ccw" size={13} class="spin" />{/if}
+        {stateLabel}
+      </span>
+    {/if}
     {#if drone.recording}
-      <span class="banner rec"><span class="dot"></span> REC <span class="num">{elapsed(drone.recording.since)}</span></span>
+      <span class="tag rec"><span class="dot"></span> REC <span class="num">{elapsed(drone.recording.since)}</span></span>
     {/if}
     {#if !input.focused}
-      <span class="banner warn">
-        <Icon name="pause" size={14} />
-        {platform.mobile ? 'App em segundo plano' : 'Janela sem foco'}: sticks no centro, drone pairando
+      <span class="tag warn">
+        <Icon name="pause" size={13} />
+        {platform.mobile ? 'App in the background' : 'Window not focused'}: sticks centered, drone hovering
       </span>
     {/if}
-    {#if drone.reconnecting}
-      <span class="banner danger">
-        <Icon name="refresh-ccw" size={14} class="spin" /> Reconectando… (tentativa {drone.reconnecting})
+    {#if relinking}
+      <span class="tag danger">
+        {#if drone.onDroneWifi}
+          <Icon name="refresh-ccw" size={13} class="spin" /> Reconnecting… (attempt {drone.attempt})
+        {:else}
+          <Icon name="wifi-off" size={13} /> Drone Wi-Fi lost
+        {/if}
       </span>
-    {:else if drone.linkLost}
-      <span class="banner danger"><Icon name="wifi-off" size={14} /> Sinal do drone perdido</span>
+    {:else if drone.linkLost && drone.conn === 'connected'}
+      <span class="tag danger"><Icon name="wifi-off" size={13} /> Drone signal lost</span>
     {/if}
     {#if autopilot.selecting}
-      <span class="banner info">
-        <Icon name="scan-eye" size={14} /> Toque no que seguir ou arraste uma caixa em volta{platform.mobile
-          ? ''
-          : ' (F cancela)'}
+      <span class="tag">
+        <Icon name="scan-eye" size={13} /> Tap what to follow, or drag a box around it{platform.mobile ? '' : ' (F cancels)'}
       </span>
     {:else if autopilot.follow}
       {#if autopilot.lost}
-        <span class="banner warn"><Icon name="scan-eye" size={14} /> Alvo perdido ({autopilot.label}): pairando</span>
+        <span class="tag warn"><Icon name="scan-eye" size={13} /> Target lost ({autopilot.label}): hovering</span>
       {:else if !autopilot.active}
-        <span class="banner info"><Icon name="scan-eye" size={14} /> Alvo travado: {autopilot.label} · decole para seguir</span>
+        <span class="tag"><Icon name="scan-eye" size={13} /> Target locked: {autopilot.label} · take off to follow</span>
       {:else}
-        <span class="banner info">
-          <Icon name="scan-eye" size={14} /> Seguindo: {autopilot.label}{autopilot.distanceM
-            ? ` · ~${autopilot.distanceM.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} m`
+        <span class="tag">
+          <Icon name="scan-eye" size={13} /> Following: {autopilot.label}{autopilot.distanceM
+            ? ` · ~${autopilot.distanceM.toFixed(1)} m`
             : ''}
         </span>
       {/if}
     {/if}
     {#if gestures.on}
       {#if gestures.countdown !== null}
-        <span class="banner info"><Icon name="camera" size={14} /> Foto em {gestures.countdown}</span>
+        <span class="tag"><Icon name="camera" size={13} /> Photo in {gestures.countdown}</span>
       {:else if gestures.guiding}
-        <span class="banner info"><Icon name="hand" size={14} /> Mão: guiando</span>
+        <span class="tag"><Icon name="hand" size={13} /> Hand: guiding</span>
       {:else if ai.hands === 'loading'}
-        <span class="banner info"><Icon name="hand" size={14} /> Gestos: carregando…</span>
+        <span class="tag"><Icon name="hand" size={13} /> Gestures: loading…</span>
       {:else}
-        <span class="banner info">
-          <Icon name="hand" size={14} />
-          {platform.compact ? 'Gestos ligados' : 'Gestos: V = foto · palma = guiar · punho = parar'}
+        <span class="tag">
+          <Icon name="hand" size={13} />
+          {platform.compact ? 'Gestures on' : 'Gestures: V = photo · palm = guide · fist = stop'}
         </span>
       {/if}
     {/if}
     {#each drone.conditions as c (c)}
-      <span class="banner warn"><Icon name={CONDITIONS[c].icon} size={14} /> {CONDITIONS[c].label}</span>
+      <span class="tag warn"><Icon name={CONDITIONS[c].icon} size={13} /> {CONDITIONS[c].label}</span>
     {/each}
     {#if settings.beginner}
-      <span class="banner info"><Icon name="shield" size={14} /> Modo iniciante</span>
+      <span class="tag muted"><Icon name="shield" size={13} /> Beginner mode</span>
     {/if}
   </div>
 
-  <!-- Horizonte artificial -->
-  <svg class="horizon" viewBox="-150 -100 300 200">
-    <g transform="rotate({-roll}) translate(0 {pitch * 3})">
-      <line x1="-140" x2="-40" y1="0" y2="0" />
-      <line x1="40" x2="140" y1="0" y2="0" />
-      {#each [-20, -10, 10, 20] as p (p)}
-        <line class="minor" x1="-18" x2="18" y1={p * 3} y2={p * 3} />
-      {/each}
-    </g>
-    <path class="aircraft" d="M -34 0 H -12 L 0 10 L 12 0 H 34" />
-    <circle class="aircraft" r="2.5" />
-  </svg>
-
-  <!-- No desktop os painéis ficam nas laterais; no celular, numa faixa em baixo. -->
-  <div class="metrics">
-    <div class="panel left">
-      <div class="metric">
-        <span class="k">VEL</span>
-        <span class="v num">{groundSpeed(t?.speed_x ?? null, t?.speed_y ?? null)}</span>
-        <span class="u">m/s</span>
-      </div>
-      <div class="metric small">
-        <span class="k">SUBIDA</span>
-        <span class="v num">{num(climb, 1)}</span>
-        <span class="u">m/s</span>
-      </div>
-    </div>
-
-    <div class="panel right">
-      <div class="alt-bar"><div class="alt-fill" style="height: {heightPct}%"></div></div>
-      <div class="alt-values">
-        <div class="metric">
-          <span class="k">ALT</span>
-          <span class="v num">{meters(t?.height_cm)}</span>
-          <span class="u">m</span>
-        </div>
-        <div class="metric small">
-          <span class="k">TOF</span>
-          <span class="v num">{meters(t?.tof_cm)}</span>
-          <span class="u">m</span>
-        </div>
-        <div class="metric small">
-          <span class="k">MÁX</span>
-          <span class="v num">{(maxHeight / 100).toFixed(0)}</span>
-          <span class="u">m</span>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="heading">
-    <svg viewBox="-180 0 360 34">
-      {#each ticks as tk (tk.x)}
-        <line x1={tk.x} x2={tk.x} y1={tk.major ? 4 : 9} y2="16" class:major={tk.major} />
-        {#if tk.major}<text x={tk.x} y="30">{tk.deg}</text>{/if}
-      {/each}
-      <path class="caret" d="M -6 0 L 6 0 L 0 7 Z" />
+  <!-- Instrumentos: escondidos enquanto o painel de procura está na tela. -->
+  {#if !showLinkPanel()}
+    <!-- Horizonte artificial -->
+    <svg class="horizon" viewBox="-150 -100 300 200">
+      <g transform="rotate({-roll}) translate(0 {pitch * 3})">
+        <line x1="-140" x2="-40" y1="0" y2="0" />
+        <line x1="40" x2="140" y1="0" y2="0" />
+        {#each [-20, -10, 10, 20] as p (p)}
+          <line class="minor" x1="-18" x2="18" y1={p * 3} y2={p * 3} />
+        {/each}
+      </g>
+      <path class="aircraft" d="M -34 0 H -12 L 0 10 L 12 0 H 34" />
+      <circle class="aircraft" r="2.5" />
     </svg>
-    <span class="yaw num">{num(yaw)}°</span>
-  </div>
+
+    <!-- No desktop os valores ficam nas laterais; no celular, numa faixa em baixo. -->
+    <div class="metrics">
+      <div class="panel left">
+        <div class="metric">
+          <span class="k">Speed</span>
+          <span class="v num">{groundSpeed(t?.speed_x ?? null, t?.speed_y ?? null)}</span>
+          <span class="u">m/s</span>
+        </div>
+        <div class="metric small">
+          <span class="k">Climb</span>
+          <span class="v num">{num(climb, 1)}</span>
+          <span class="u">m/s</span>
+        </div>
+      </div>
+
+      <div class="panel right">
+        <div class="alt-bar"><div class="alt-fill" style="height: {heightPct}%"></div></div>
+        <div class="alt-values">
+          <div class="metric">
+            <span class="k">Alt</span>
+            <span class="v num">{meters(t?.height_cm)}</span>
+            <span class="u">m</span>
+          </div>
+          <div class="metric small">
+            <span class="k">Max</span>
+            <span class="v num">{(maxHeight / 100).toFixed(0)}</span>
+            <span class="u">m</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="heading">
+      <svg viewBox="-180 0 360 34">
+        {#each ticks as tk (tk.x)}
+          <line x1={tk.x} x2={tk.x} y1={tk.major ? 4 : 9} y2="16" class:major={tk.major} />
+          {#if tk.major}<text x={tk.x} y="30">{tk.deg}</text>{/if}
+        {/each}
+        <path class="caret" d="M -5 0 L 5 0 L 0 6 Z" />
+      </svg>
+      <span class="yaw num">{num(yaw)}°</span>
+    </div>
+  {/if}
 
   {#if hold.takeoff > 0}
     <div class="hold">
-      <svg viewBox="0 0 100 100" width="120" height="120">
+      <svg viewBox="0 0 100 100" width="110" height="110">
         <circle cx="50" cy="50" r="44" class="track" />
         <circle cx="50" cy="50" r="44" class="fill" style="stroke-dashoffset: {276.5 * (1 - hold.takeoff)}" />
       </svg>
-      <span>Segure para decolar</span>
+      <span>Hold to take off</span>
     </div>
   {/if}
 
@@ -188,59 +192,64 @@
     inset: 0;
     pointer-events: none;
     color: var(--hud);
-    text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
+    text-shadow: var(--hud-shadow);
   }
 
   .top {
     position: absolute;
-    top: 14px;
+    top: 12px;
     left: 50%;
     transform: translateX(-50%);
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 8px;
+    gap: 6px;
     width: max-content;
     max-width: 90%;
   }
 
-  .pill,
-  .banner {
+  /* Etiquetas retangulares com fundo escuro sólido, legíveis sobre qualquer vídeo. */
+  .tag {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 6px 12px;
-    border-radius: 999px;
-    background: var(--glass);
-    backdrop-filter: blur(8px);
-    font-size: 13px;
-    font-weight: 700;
+    padding: 4px 9px;
+    border-radius: 3px;
+    background: var(--hud-bg);
+    color: var(--hud);
+    font-size: 12px;
+    font-weight: 500;
     text-shadow: none;
   }
 
-  .pill.air {
+  .tag.state {
+    color: var(--hud-dim);
+  }
+
+  .tag.state.air {
     color: var(--ok);
   }
 
-  .pill.busy {
-    color: var(--accent);
+  .tag.state.busy {
+    color: var(--hud);
   }
 
-  .banner.warn {
+  .tag.warn {
     color: var(--warn);
   }
 
-  .banner.danger {
+  .tag.danger,
+  .tag.rec {
     color: var(--danger);
   }
 
-  .banner.rec {
-    color: var(--danger);
+  .tag.muted {
+    color: var(--hud-dim);
   }
 
-  .banner.rec .dot {
-    width: 9px;
-    height: 9px;
+  .tag.rec .dot {
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
     background: var(--danger);
     animation: blink 1.2s ease-in-out infinite;
@@ -250,11 +259,6 @@
     50% {
       opacity: 0.3;
     }
-  }
-
-  .banner.info {
-    color: var(--text-2);
-    font-weight: 600;
   }
 
   .horizon {
@@ -269,24 +273,25 @@
 
   .horizon line {
     stroke: var(--hud-dim);
-    stroke-width: 2;
+    stroke-width: 1.5;
+    filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.9));
   }
 
   .horizon line.minor {
-    stroke-width: 1.2;
-    opacity: 0.6;
+    stroke-width: 1;
+    opacity: 0.7;
   }
 
   .aircraft {
     fill: none;
-    stroke: var(--accent);
-    stroke-width: 3;
+    stroke: var(--hud);
+    stroke-width: 2.5;
     stroke-linejoin: round;
-    filter: drop-shadow(0 0 3px rgb(0 0 0 / 0.6));
+    filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 0.9));
   }
 
   circle.aircraft {
-    fill: var(--accent);
+    fill: var(--hud);
   }
 
   .panel {
@@ -295,19 +300,15 @@
     transform: translateY(-50%);
     display: flex;
     gap: 10px;
-    padding: 12px 14px;
-    border-radius: var(--radius);
-    background: var(--glass);
-    backdrop-filter: blur(8px);
   }
 
   .panel.left {
-    left: 18px;
+    left: 20px;
     flex-direction: column;
   }
 
   .panel.right {
-    right: 18px;
+    right: 20px;
   }
 
   .metric {
@@ -319,14 +320,14 @@
 
   .metric .k {
     flex-basis: 100%;
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.12em;
+    font-size: 11px;
     color: var(--hud-dim);
   }
 
   .metric .v {
-    font: 700 26px/1 var(--font-display);
+    font-size: 24px;
+    font-weight: 500;
+    line-height: 1.05;
   }
 
   .metric .u {
@@ -335,7 +336,7 @@
   }
 
   .metric.small .v {
-    font-size: 17px;
+    font-size: 16px;
   }
 
   .alt-values {
@@ -346,17 +347,16 @@
 
   .alt-bar {
     position: relative;
-    width: 6px;
-    border-radius: 3px;
-    background: rgb(255 255 255 / 0.12);
-    overflow: hidden;
+    width: 3px;
+    background: rgb(255 255 255 / 0.25);
+    box-shadow: 0 0 2px rgb(0 0 0 / 0.8);
   }
 
   .alt-fill {
     position: absolute;
     bottom: 0;
     width: 100%;
-    background: linear-gradient(0deg, var(--accent), #a5f3fc);
+    background: var(--hud);
     transition: height 0.2s;
   }
 
@@ -368,16 +368,13 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 6px 12px 8px;
-    border-radius: var(--radius);
-    background: var(--glass);
-    backdrop-filter: blur(8px);
   }
 
   .heading svg {
     width: 300px;
     height: 30px;
     overflow: hidden;
+    filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.9));
   }
 
   .heading line {
@@ -387,22 +384,21 @@
 
   .heading line.major {
     stroke: var(--hud);
-    stroke-width: 1.6;
+    stroke-width: 1.5;
   }
 
   .heading text {
-    fill: var(--hud-dim);
+    fill: var(--hud);
+    font-family: var(--mono);
     font-size: 10px;
-    font-weight: 600;
     text-anchor: middle;
   }
 
   .caret {
-    fill: var(--accent);
+    fill: var(--hud);
   }
 
   .yaw {
-    font-weight: 700;
     font-size: 13px;
   }
 
@@ -415,20 +411,19 @@
     flex-direction: column;
     align-items: center;
     gap: 8px;
-    font-weight: 700;
+    font-weight: 500;
   }
 
   .hold .track {
-    fill: rgb(10 14 20 / 0.5);
-    stroke: rgb(255 255 255 / 0.15);
-    stroke-width: 6;
+    fill: rgb(0 0 0 / 0.45);
+    stroke: rgb(255 255 255 / 0.2);
+    stroke-width: 4;
   }
 
   .hold .fill {
     fill: none;
-    stroke: var(--accent);
-    stroke-width: 6;
-    stroke-linecap: round;
+    stroke: var(--hud);
+    stroke-width: 4;
     stroke-dasharray: 276.5;
     transform: rotate(-90deg);
     transform-origin: 50% 50%;
@@ -440,16 +435,17 @@
     left: 50%;
     top: 50%;
     transform: translate(-50%, -50%);
-    font: 800 120px/1 var(--font-display);
+    font-size: 120px;
+    font-weight: 600;
+    line-height: 1;
     color: #fff;
-    text-shadow: 0 2px 16px rgb(0 0 0 / 0.7);
     animation: pop 1s ease-out;
   }
 
   @keyframes pop {
     from {
       opacity: 0.2;
-      transform: translate(-50%, -50%) scale(1.4);
+      transform: translate(-50%, -50%) scale(1.3);
     }
     30% {
       opacity: 1;
@@ -459,8 +455,8 @@
 
   .vstats {
     position: absolute;
-    right: 18px;
-    top: 18px;
+    right: 16px;
+    top: 14px;
     font-size: 11px;
     color: var(--hud-dim);
   }
@@ -471,15 +467,14 @@
 
   /* Celular: menos ruído entre os sticks e os botões. */
   .compact .top {
-    top: 10px;
+    top: 8px;
     max-width: calc(100% - 180px);
-    gap: 6px;
+    gap: 5px;
   }
 
-  .compact .pill,
-  .compact .banner {
-    padding: 4px 10px;
-    font-size: 12px;
+  .compact .tag {
+    padding: 3px 8px;
+    font-size: 11px;
   }
 
   .compact .horizon {
@@ -490,16 +485,15 @@
   .compact .metrics {
     position: absolute;
     left: 50%;
-    bottom: calc(70px + var(--safe-bottom));
+    bottom: calc(66px + var(--safe-bottom));
     transform: translateX(-50%);
     display: flex;
-    gap: 8px;
+    gap: 22px;
   }
 
   .compact .panel {
     position: static;
     transform: none;
-    padding: 6px 12px;
   }
 
   .compact .alt-bar,
@@ -508,12 +502,11 @@
   }
 
   .compact .metric .v {
-    font-size: 20px;
+    font-size: 19px;
   }
 
   .compact .heading {
     bottom: calc(8px + var(--safe-bottom));
-    padding: 4px 10px 6px;
   }
 
   .compact .heading svg {

@@ -9,9 +9,9 @@ test('IoU e rótulos', () => {
   assert.equal(iou({ x: 0, y: 0, w: 1, h: 1 }, { x: 0, y: 0, w: 1, h: 1 }), 1);
   assert.equal(iou({ x: 0, y: 0, w: 0.2, h: 0.2 }, { x: 0.5, y: 0.5, w: 0.2, h: 0.2 }), 0);
   assert.ok(Math.abs(iou({ x: 0, y: 0, w: 0.2, h: 0.2 }, { x: 0.1, y: 0, w: 0.2, h: 0.2 }) - 1 / 3) < 1e-9);
-  assert.equal(labelOf('car'), 'Carro');
-  assert.equal(labelOf('sports ball'), 'Bola');
-  assert.equal(labelOf(null), 'Objeto');
+  assert.equal(labelOf('car'), 'Car');
+  assert.equal(labelOf('sports ball'), 'Ball');
+  assert.equal(labelOf(null), 'Object');
 });
 
 test('área arrastada em qualquer direção, cortada nas bordas', () => {

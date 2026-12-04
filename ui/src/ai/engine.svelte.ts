@@ -13,7 +13,7 @@ export type AiStatus = 'off' | 'loading' | 'ready' | 'error';
 
 export const ai = $state({
   status: 'off' as AiStatus,
-  /** 'GPU', 'CPU' ou 'simulada' (?ai=mock). */
+  /** 'GPU', 'CPU' ou 'simulated' (?ai=mock). */
   delegate: null as string | null,
   /** Análises concluídas no último segundo. */
   hz: 0,
@@ -151,7 +151,7 @@ export function startAi(): void {
     setTimeout(() => {
       if (!mock) return;
       ai.status = 'ready';
-      ai.delegate = 'simulada';
+      ai.delegate = 'simulated';
     }, 600);
     return;
   }
@@ -161,7 +161,7 @@ export function startAi(): void {
     return fail(e instanceof Error ? e.message : String(e));
   }
   worker.onmessage = (e: MessageEvent<FromWorker>) => onMessage(e.data);
-  worker.onerror = (e) => fail(e.message || 'o worker da IA parou');
+  worker.onerror = (e) => fail(e.message || 'the AI worker stopped');
   post({ type: 'init' });
 }
 
@@ -273,7 +273,7 @@ function onMessage(msg: FromWorker): void {
     if (ai.hands !== 'loading' && ai.hands !== 'ready') return;
     ai.hands = msg.ok ? 'ready' : 'error';
     ai.handsError = msg.ok ? null : msg.message;
-    if (!msg.ok) console.warn('IA: reconhecedor de gestos:', msg.message);
+    if (!msg.ok) console.warn('AI: gesture recognizer:', msg.message);
   } else {
     busy = false;
     finish({ ts: msg.ts, detections: msg.detections, track: msg.track, motion: msg.motion, hand: msg.hand }, msg.ms);
@@ -331,7 +331,7 @@ function expire(): void {
 }
 
 function fail(message: string): void {
-  console.warn('IA:', message);
+  console.warn('AI:', message);
   worker?.terminate();
   worker = null;
   busy = false;

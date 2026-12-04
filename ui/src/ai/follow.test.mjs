@@ -76,7 +76,7 @@ test('rastreador: perdido com a câmera girando, a previsão anda com a imagem e
 
 test('rastreador: objeto genérico depende só do visual e usa a área como tamanho', () => {
   const tracker = new Tracker(box(0.5, 0.5, 0.2, 0.1), null, 0);
-  assert.equal(tracker.label, 'Objeto');
+  assert.equal(tracker.label, 'Object');
   assert.ok(Math.abs(tracker.estimate().size - Math.sqrt(0.02)) < 1e-6);
   assert.equal(tracker.update(null, [det(0.5, 0.5, 0.2, 0.1)], 33), null, 'detecção não reencontra genérico');
   assert.equal(sizeOf(box(0, 0, 0.2, 0.5), false), 0.5);

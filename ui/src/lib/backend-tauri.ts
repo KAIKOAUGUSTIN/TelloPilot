@@ -24,9 +24,7 @@ export async function createTauriBackend(): Promise<Backend> {
   return {
     kind: 'tauri',
     platform: () => invoke('platform_info'),
-    networkCheck: (ip) => invoke('network_check', { ip }),
-    connect: (protocol, config) => invoke('connect', { protocol, config }),
-    disconnect: () => invoke('disconnect'),
+    start: (config) => invoke('start', { config }),
     action: (action) => invoke('action', { action }),
     setSticks: (sticks: Sticks) => void quiet(invoke('set_sticks', { sticks })),
     setSafety: (safety: Safety) => void quiet(invoke('set_safety', { safety })),
@@ -37,7 +35,6 @@ export async function createTauriBackend(): Promise<Backend> {
     onCloseRequest: (cb) => close.on(cb),
     logSnapshot: () => invoke('log_snapshot'),
     exportLog: (stamp) => invoke('export_log', { stamp }),
-    saveSnapshot: (png, stamp) => invoke('save_snapshot', png, { headers: { 'x-stamp': stamp } }),
     startRecording: (stamp) => invoke('start_recording', { stamp }),
     stopRecording: () => invoke<RecordingResult>('stop_recording'),
     openFolder: (kind: FolderKind) => invoke('open_folder', { kind }),

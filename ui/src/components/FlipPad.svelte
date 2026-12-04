@@ -26,29 +26,28 @@
   };
 
   const NAMES: Record<FlipDir, string> = {
-    forward: 'frente',
-    back: 'trás',
-    left: 'esquerda',
-    right: 'direita',
-    forward_left: 'frente-esquerda',
-    forward_right: 'frente-direita',
-    back_left: 'trás-esquerda',
-    back_right: 'trás-direita',
+    forward: 'forward',
+    back: 'back',
+    left: 'left',
+    right: 'right',
+    forward_left: 'forward-left',
+    forward_right: 'forward-right',
+    back_left: 'back-left',
+    back_right: 'back-right',
   };
 
-  const general = $derived(canFlip());
+  const check = $derived(canFlip());
 </script>
 
 <div class="pad">
   {#each cells as dir, i (i)}
     {#if dir}
-      {@const check = canFlip(dir)}
       <button
         class="cell"
         class:diag={dir.includes('_')}
         disabled={!check.ok}
-        title={check.ok ? `Flip para ${NAMES[dir]}` : check.reason}
-        aria-label={`Flip para ${NAMES[dir]}`}
+        title={check.ok ? `Flip ${NAMES[dir]}` : check.reason}
+        aria-label={`Flip ${NAMES[dir]}`}
         onclick={() => flip(dir)}
       >
         <svg viewBox="0 0 24 24" width="18" height="18" style="transform: rotate({ARROW[dir]}deg)">
@@ -56,12 +55,12 @@
         </svg>
       </button>
     {:else}
-      <div class="center" title="LB + D-pad no controle">8D</div>
+      <div class="center" title="LB + D-pad on the controller">8D</div>
     {/if}
   {/each}
 </div>
-{#if !general.ok}
-  <p class="hint">{general.reason}</p>
+{#if !check.ok}
+  <p class="hint">{check.reason}</p>
 {/if}
 
 <style>
@@ -75,18 +74,16 @@
   .center {
     display: grid;
     place-items: center;
-    aspect-ratio: 1.6;
+    aspect-ratio: 1.7;
     border-radius: var(--radius-sm);
   }
 
   .cell {
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     background: var(--surface-2);
     color: var(--text);
     cursor: pointer;
-    transition:
-      background 0.15s,
-      border-color 0.15s;
+    transition: background 0.12s;
   }
 
   .cell.diag {
@@ -94,9 +91,8 @@
   }
 
   .cell:hover:not(:disabled) {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-    color: var(--accent);
+    background: var(--surface-3);
+    color: var(--text);
   }
 
   .cell:disabled {
@@ -106,9 +102,8 @@
 
   .center {
     color: var(--muted);
+    font-family: var(--mono);
     font-size: 12px;
-    font-weight: 800;
-    letter-spacing: 0.08em;
   }
 
   .hint {

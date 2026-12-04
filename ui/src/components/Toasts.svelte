@@ -25,7 +25,7 @@
           >
         {/if}
       </div>
-      <button class="icon-btn close" aria-label="Fechar" onclick={() => dismiss(t.id)}><Icon name="x" size={14} /></button>
+      <button class="icon-btn close" aria-label="Close" onclick={() => dismiss(t.id)}><Icon name="x" size={14} /></button>
     </div>
   {/each}
 </div>
@@ -45,7 +45,7 @@
 
   /* Celular: no topo, longe dos sticks (um toast em cima do stick roubaria o toque). */
   .stack.compact {
-    top: calc(54px + var(--safe-top));
+    top: calc(52px + var(--safe-top));
     right: auto;
     bottom: auto;
     left: 50%;
@@ -57,27 +57,25 @@
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    padding: 12px 8px 12px 14px;
-    border: 1px solid var(--border);
+    padding: 10px 6px 10px 12px;
+    border: 1px solid var(--border-strong);
     border-left-width: 3px;
-    border-radius: var(--radius);
-    background: rgb(18 25 36 / 0.96);
-    backdrop-filter: blur(10px);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
     box-shadow: var(--shadow);
     pointer-events: auto;
-    animation: pop 0.18s ease-out;
+    animation: pop 0.15s ease-out;
   }
 
   @keyframes pop {
     from {
-      transform: translateY(8px);
       opacity: 0;
     }
   }
 
   .toast.info {
-    border-left-color: var(--accent);
-    color: var(--accent);
+    border-left-color: var(--text-2);
+    color: var(--text-2);
   }
 
   .toast.ok {
@@ -105,6 +103,7 @@
 
   strong {
     color: var(--text);
+    font-weight: 600;
   }
 
   span {

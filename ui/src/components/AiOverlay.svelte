@@ -54,7 +54,7 @@
   }
 
   const font = $derived(Math.round(w * 0.02));
-  const GESTURE_LABEL = { none: '', victory: 'V', palm: 'Palma', fist: 'Punho' } as const;
+  const GESTURE_LABEL = { none: '', victory: 'V', palm: 'Palm', fist: 'Fist' } as const;
   const labelY = (y: number) => Math.max(font + 4, y * h - 6);
 </script>
 
@@ -65,7 +65,7 @@
   viewBox="0 0 {w} {h}"
   preserveAspectRatio="xMidYMid meet"
   role="application"
-  aria-label="Escolher o que seguir"
+  aria-label="Choose what to follow"
   onpointerdown={down}
   onpointermove={move}
   onpointerup={up}
@@ -142,8 +142,8 @@
   }
 
   text {
-    font-family: var(--font-display);
-    font-weight: 700;
+    font-family: var(--font);
+    font-weight: 600;
     paint-order: stroke;
     stroke: rgb(0 0 0 / 0.65);
     stroke-width: 3px;
@@ -156,49 +156,49 @@
   }
 
   .candidate rect {
-    fill: rgb(148 163 184 / 0.12);
-    stroke: rgb(203 213 225 / 0.85);
-    stroke-width: 2px;
+    fill: rgb(255 255 255 / 0.08);
+    stroke: rgb(255 255 255 / 0.8);
+    stroke-width: 1.5px;
   }
 
   .candidate text {
-    fill: rgb(226 232 240);
+    fill: #fff;
   }
 
   .drag {
-    fill: rgb(45 212 238 / 0.12);
-    stroke: var(--accent);
-    stroke-width: 2px;
+    fill: rgb(255 255 255 / 0.08);
+    stroke: #fff;
+    stroke-width: 1.5px;
     stroke-dasharray: 6 4;
   }
 
   .target rect {
-    stroke: var(--accent);
-    stroke-width: 3px;
+    stroke: var(--ok);
+    stroke-width: 2.5px;
   }
 
   .target text {
-    fill: var(--accent);
+    fill: var(--ok);
   }
 
   .palm circle {
-    fill: rgb(226 232 240 / 0.25);
-    stroke: rgb(226 232 240 / 0.9);
+    fill: rgb(255 255 255 / 0.2);
+    stroke: rgb(255 255 255 / 0.9);
     stroke-width: 2px;
     vector-effect: non-scaling-stroke;
   }
 
   .palm text {
-    fill: rgb(226 232 240);
+    fill: #fff;
   }
 
   .palm.guiding circle {
-    fill: rgb(45 212 238 / 0.3);
-    stroke: var(--accent);
+    fill: rgb(63 185 80 / 0.3);
+    stroke: var(--ok);
   }
 
   .palm.guiding text {
-    fill: var(--accent);
+    fill: var(--ok);
   }
 
   .target.lost rect {

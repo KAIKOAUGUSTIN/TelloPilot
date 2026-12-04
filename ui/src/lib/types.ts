@@ -1,7 +1,5 @@
 // Espelho dos tipos de `tello-core` (crates/tello-core/src/model.rs e config.rs).
 
-export type Protocol = 'sdk' | 'app';
-
 export interface Sticks {
   roll: number;
   pitch: number;
@@ -21,7 +19,6 @@ export type FlipDir =
   | 'back_left'
   | 'back_right';
 
-export type MoveDir = 'up' | 'down' | 'left' | 'right' | 'forward' | 'back';
 export type SmartVideo = 'spin360' | 'circle' | 'up_and_away';
 
 export type Action =
@@ -37,69 +34,26 @@ export type Action =
   | { type: 'take_photo' }
   | { type: 'stream_on' }
   | { type: 'stream_off' }
-  | { type: 'move'; dir: MoveDir; cm: number }
-  | { type: 'rotate'; clockwise: boolean; deg: number }
-  | { type: 'set_speed'; cm_s: number }
   | { type: 'set_fast_mode'; on: boolean }
   | { type: 'set_max_height'; m: number }
   | { type: 'set_video_bitrate'; level: number }
   | { type: 'calibrate_imu' }
-  | { type: 'calibrate_cog' }
-  | { type: 'raw'; text: string };
-
-export type Model = 'unknown' | 'tello' | 'tello_edu' | 'robo_master_tt';
-
-export interface Capabilities {
-  protocol: Protocol;
-  model: Model;
-  sdk_version: string | null;
-  serial: string | null;
-  firmware: string | null;
-  flips: boolean;
-  flips_diagonal: boolean;
-  throw_and_go: boolean;
-  palm_land: boolean;
-  bounce: boolean;
-  smart_video: boolean;
-  hi_res_photo: boolean;
-  fast_mode: boolean;
-  max_height: boolean;
-  video_bitrate: boolean;
-  stop: boolean;
-  mission_pads: boolean;
-  raw_commands: boolean;
-  imu_calibration: boolean;
-  /** Calibração do centro de massa (experimental). */
-  cog_calibration: boolean;
-}
-
-export interface MissionPad {
-  id: number;
-  x: number;
-  y: number;
-  z: number;
-}
+  | { type: 'calibrate_cog' };
 
 export interface Telemetry {
   battery: number | null;
   height_cm: number | null;
-  tof_cm: number | null;
-  baro_m: number | null;
-  temp_low_c: number | null;
-  temp_high_c: number | null;
   pitch_deg: number | null;
   roll_deg: number | null;
   yaw_deg: number | null;
   speed_x: number | null;
   speed_y: number | null;
   speed_z: number | null;
-  accel: [number, number, number] | null;
   flight_time_s: number | null;
   wifi_strength: number | null;
   flying: boolean | null;
-  mission_pad: MissionPad | null;
   battery_low: boolean | null;
-  /** 0 = luz suficiente, 1 = pouca luz (modo App). */
+  /** 0 = luz suficiente, 1 = pouca luz. */
   light_strength: number | null;
   fast_mode: boolean | null;
   wind: boolean | null;
@@ -118,9 +72,10 @@ export type WarningCode =
   | 'other';
 
 export type DroneEvent =
-  | { type: 'connected'; caps: Capabilities }
+  | { type: 'connected' }
   | { type: 'disconnected'; reason: string }
-  | { type: 'reconnecting'; attempt: number }
+  /** Sem link: procurando o drone. `attempt` conta os handshakes tentados. */
+  | { type: 'searching'; attempt: number; on_drone_wifi: boolean }
   | { type: 'telemetry'; data: Telemetry }
   | { type: 'warning'; code: WarningCode; message: string }
   | { type: 'conditions'; active: Condition[] }
@@ -132,7 +87,7 @@ export type DroneEvent =
 export interface LogEntry {
   t_ms: number;
   dir: 'tx' | 'rx' | 'info';
-  ch: 'cmd' | 'state' | 'video' | 'app' | 'core';
+  ch: 'video' | 'app' | 'core';
   text: string;
   hex?: string;
 }
@@ -146,7 +101,7 @@ export interface Safety {
 
 /** Níveis do drone: 0 = automático, 1 = 1 Mbps, 2 = 1,5, 3 = 2, 4 = 3 e 5 = 4 Mbps. */
 export interface VideoPolicy {
-  /** Baixa a taxa quando o vídeo perde pacotes (modo App); `level` vira o teto. */
+  /** Baixa a taxa quando o vídeo perde pacotes; `level` vira o teto. */
   adaptive: boolean;
   level: number;
 }
@@ -154,14 +109,13 @@ export interface VideoPolicy {
 export interface VideoStats {
   fps: number;
   kbps: number;
-  /** Só no modo App. */
   loss_pct: number | null;
   level: number | null;
 }
 
 export type CalibrationState = 'running' | 'done' | 'timed_out';
 
-/** Andamento da calibração da IMU (modo App). */
+/** Andamento da calibração da IMU. */
 export interface Calibration {
   /** Posições já aceitas pelo drone (0 a 6). */
   steps: number;
@@ -180,7 +134,6 @@ export interface FlightSummary {
   wifi_min: number | null;
   wifi_avg: number | null;
   video_loss_avg: number | null;
-  temp_max_c: number | null;
   warnings: number;
   link_lost_s: number;
   /** Possíveis causas de instabilidade. */
@@ -193,11 +146,6 @@ export interface Config {
   video: VideoPolicy;
   /** Fuso do usuário em minutos a partir do UTC, para a hora do relatório. */
   utc_offset_min: number;
-}
-
-export interface NetworkCheck {
-  local_ip: string | null;
-  same_subnet: boolean;
 }
 
 /** `os` vem de `std::env::consts::OS` ("windows", "macos", "linux", "android", "ios"). */

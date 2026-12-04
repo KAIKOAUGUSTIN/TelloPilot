@@ -16,21 +16,21 @@ export interface Detection extends Box {
 
 /** O que dá para seguir, com o nome mostrado na tela. */
 export const FOLLOWABLE: Record<string, string> = {
-  person: 'Pessoa',
-  bicycle: 'Bicicleta',
-  car: 'Carro',
-  motorcycle: 'Moto',
-  bus: 'Ônibus',
-  truck: 'Caminhão',
-  boat: 'Barco',
-  dog: 'Cachorro',
-  cat: 'Gato',
-  horse: 'Cavalo',
-  'sports ball': 'Bola',
+  person: 'Person',
+  bicycle: 'Bicycle',
+  car: 'Car',
+  motorcycle: 'Motorcycle',
+  bus: 'Bus',
+  truck: 'Truck',
+  boat: 'Boat',
+  dog: 'Dog',
+  cat: 'Cat',
+  horse: 'Horse',
+  'sports ball': 'Ball',
 };
 
 /** Nome de uma área marcada à mão que não casou com nenhuma detecção. */
-export const GENERIC_LABEL = 'Objeto';
+export const GENERIC_LABEL = 'Object';
 
 /** IoU mínimo para uma área marcada à mão ser a mesma coisa que uma detecção. */
 const MATCH_IOU = 0.3;

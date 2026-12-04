@@ -7,15 +7,12 @@ import { CONDITIONS } from './conditions';
 import { stamp, VIDEO_MBPS } from './format';
 import type {
   Action,
-  Capabilities,
   Condition,
   Config,
   DroneEvent,
-  LogEntry,
-  NetworkCheck,
-  PlatformInfo,
-  Protocol,
   FlightSummary,
+  LogEntry,
+  PlatformInfo,
   RecordingResult,
   Safety,
   Sticks,
@@ -28,64 +25,7 @@ import { NEUTRAL } from './types';
 const fixtureUrl = new URL('../../../crates/tello-sim/fixtures/sample.h264', import.meta.url).href;
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-const BASE_CAPS: Capabilities = {
-  protocol: 'sdk',
-  model: 'tello_edu',
-  sdk_version: '2.0',
-  serial: '0TQZSIM0000001',
-  firmware: null,
-  flips: true,
-  flips_diagonal: false,
-  throw_and_go: false,
-  palm_land: false,
-  bounce: false,
-  smart_video: false,
-  hi_res_photo: false,
-  fast_mode: false,
-  max_height: false,
-  video_bitrate: false,
-  stop: true,
-  mission_pads: true,
-  raw_commands: true,
-  imu_calibration: false,
-  cog_calibration: false,
-};
-
-function capsFor(protocol: Protocol): Capabilities {
-  if (protocol === 'sdk') return { ...BASE_CAPS };
-  return {
-    ...BASE_CAPS,
-    protocol: 'app',
-    model: 'tello',
-    sdk_version: null,
-    firmware: '01.04.92.01',
-    flips_diagonal: true,
-    throw_and_go: true,
-    palm_land: true,
-    bounce: true,
-    smart_video: true,
-    hi_res_photo: true,
-    fast_mode: true,
-    max_height: true,
-    video_bitrate: true,
-    mission_pads: false,
-    raw_commands: false,
-    imu_calibration: true,
-    cog_calibration: true,
-  };
-}
-
-const APP_ONLY = new Set([
-  'throw_and_go',
-  'palm_land',
-  'bounce',
-  'smart_video',
-  'take_photo',
-  'set_fast_mode',
-  'calibrate_imu',
-  'calibrate_cog',
-]);
+const param = (name: string) => new URLSearchParams(location.search).get(name);
 
 export class MockBackend implements Backend {
   readonly kind = 'mock' as const;
@@ -96,7 +36,7 @@ export class MockBackend implements Backend {
   private log: LogEntry[] = [];
   private t0 = performance.now();
 
-  private caps: Capabilities | null = null;
+  private connected = false;
   private safety: Safety = { stick_limit: 0.4, max_height_cm: 300, auto_land_battery: 10, stick_timeout_ms: 500 };
   private sticks: Sticks = NEUTRAL;
   private sticksAt = 0;
@@ -126,79 +66,101 @@ export class MockBackend implements Backend {
     return Promise.resolve({ os: mobile === 'ios' ? 'ios' : 'android', mobile: true });
   }
 
-  networkCheck(): Promise<NetworkCheck> {
-    return Promise.resolve({ local_ip: '192.168.10.2', same_subnet: true });
-  }
-
-  async connect(protocol: Protocol, config: Config): Promise<Capabilities> {
-    this.record('info', 'core', `conectando em ${config.drone_ip} (modo ${protocol}, simulado)`);
-    await delay(600);
+  /**
+   * Como o núcleo: procura o drone e conecta sozinho. `?search=wifi` fica fora do
+   * Wi-Fi do drone; `?search=drone` fica no Wi-Fi, mas o drone não responde.
+   */
+  async start(config: Config): Promise<void> {
+    if (this.connected || this.timers.length) await this.stop();
     this.safety = config.safety;
     this.videoPolicy = config.video;
-    this.caps = capsFor(protocol);
-    this.record('tx', protocol === 'sdk' ? 'cmd' : 'app', protocol === 'sdk' ? 'command' : 'conn_req:\\x96\\x17');
-    this.record('rx', protocol === 'sdk' ? 'cmd' : 'app', protocol === 'sdk' ? 'ok' : 'conn_ack');
+    this.record('info', 'core', `looking for the drone at ${config.drone_ip} (simulated)`);
+    const search = param('search');
+    if (search === 'wifi') {
+      this.record('info', 'core', "not on the drone's Wi-Fi (local IP: 10.0.0.12)");
+      this.events.emit({ type: 'searching', attempt: 0, on_drone_wifi: false });
+      return;
+    }
+    if (search === 'drone') {
+      let attempt = 0;
+      const knock = () => {
+        attempt++;
+        this.record('tx', 'app', 'conn_req (video on port 6038)');
+        this.events.emit({ type: 'searching', attempt, on_drone_wifi: true });
+      };
+      knock();
+      this.timers.push(window.setInterval(knock, 2000));
+      return;
+    }
+    this.events.emit({ type: 'searching', attempt: 1, on_drone_wifi: true });
+    this.timers.push(window.setTimeout(() => this.connect(), 800));
+  }
+
+  private connect(): void {
+    this.connected = true;
+    this.record('tx', 'app', 'conn_req (video on port 6038)');
+    this.record('rx', 'app', 'conn_ack');
+    this.record('info', 'core', 'connected');
     this.timers.push(window.setInterval(() => this.tick(), 100));
-    this.events.emit({ type: 'connected', caps: this.caps });
+    this.events.emit({ type: 'connected' });
     this.mockConditions();
     this.mockLinkDrop();
-    return this.caps;
   }
 
   /** `?linkdrop=1` derruba o link 3 s depois de conectar e reconecta na 3ª tentativa. */
   private mockLinkDrop(): void {
-    if (!new URLSearchParams(location.search).get('linkdrop')) return;
+    if (!param('linkdrop')) return;
     const at = (s: number, f: () => void) => this.timers.push(window.setTimeout(f, s * 1000));
     at(3, () => (this.offline = true));
     at(6, () =>
       this.events.emit({
         type: 'warning',
         code: 'link_lost',
-        message: 'A telemetria parou de chegar. Verifique o Wi-Fi do drone.',
+        message: "Telemetry stopped arriving. Check the drone's Wi-Fi.",
       }),
     );
-    for (const attempt of [1, 2, 3]) at(6 + attempt * 2, () => this.events.emit({ type: 'reconnecting', attempt }));
+    for (const attempt of [1, 2, 3]) {
+      at(6 + attempt * 2, () => this.events.emit({ type: 'searching', attempt, on_drone_wifi: true }));
+    }
     at(13, () => {
       this.offline = false;
-      if (this.caps) this.events.emit({ type: 'connected', caps: this.caps });
-      this.events.emit({ type: 'warning', code: 'link_restored', message: 'Telemetria voltou a chegar.' });
+      if (this.connected) this.events.emit({ type: 'connected' });
+      this.events.emit({ type: 'warning', code: 'link_restored', message: 'Telemetry is arriving again.' });
     });
   }
 
   /** `?conditions=low_light,wind` simula os avisos de condição de voo. */
   private mockConditions(): void {
-    const list = new URLSearchParams(location.search).get('conditions');
+    const list = param('conditions');
     if (!list) return;
     const active = list.split(',').filter((c): c is Condition => c in CONDITIONS);
     window.setTimeout(() => {
       for (const c of active) {
-        this.events.emit({ type: 'warning', code: c, message: `Aviso simulado: ${CONDITIONS[c].label}.` });
+        this.events.emit({ type: 'warning', code: c, message: `Simulated warning: ${CONDITIONS[c].label}.` });
       }
       this.events.emit({ type: 'conditions', active });
     }, 1500);
   }
 
-  async disconnect(): Promise<void> {
+  private async stop(): Promise<void> {
     this.timers.forEach(clearInterval);
     this.timers = [];
     this.offline = false;
     this.stopVideo();
-    this.caps = null;
+    this.connected = false;
     this.flying = false;
     this.height = 0;
-    this.record('info', 'core', 'desconectado');
-    this.events.emit({ type: 'disconnected', reason: 'desconectado pelo usuário' });
+    this.record('info', 'core', 'disconnected');
+    this.events.emit({ type: 'disconnected', reason: 'session closed' });
   }
 
   async action(a: Action): Promise<string> {
-    if (!this.caps) throw 'não conectado';
-    this.record('tx', 'cmd', JSON.stringify(a));
-    if (this.caps.protocol === 'sdk' && APP_ONLY.has(a.type)) {
-      throw 'não suportado neste modo/modelo: recurso do app oficial: conecte no modo App';
-    }
+    if (!this.connected) throw 'not connected';
+    if (this.offline) throw 'the drone is not connected right now; try again once it reconnects';
+    this.record('tx', 'app', JSON.stringify(a));
     switch (a.type) {
       case 'takeoff':
-        if (this.flying) throw 'o drone recusou o comando: error Motor stop';
+        if (this.flying) throw 'the drone refused the command: takeoff refused (code 0x01)';
         await delay(1200);
         this.flying = true;
         this.height = 80;
@@ -222,17 +184,18 @@ export class MockBackend implements Backend {
         this.height = 0;
         break;
       case 'calibrate_imu':
-        if (this.flying) throw 'o drone recusou o comando: pouse o drone antes de calibrar a IMU';
+        if (this.flying) throw 'the drone refused the command: land the drone before calibrating the IMU';
         this.mockCalibration();
         break;
       case 'calibrate_cog':
-        if (!this.flying) throw 'o drone recusou o comando: decole e deixe o drone pairando antes de calibrar';
-        if (this.height > 150) throw 'o drone recusou o comando: desça para menos de 1,5 m antes de calibrar';
+        if (!this.flying) {
+          throw 'the drone refused the command: take off and let the drone hover before calibrating the center of gravity';
+        }
+        if (this.height > 150) throw 'the drone refused the command: come down below 1.5 m before calibrating';
         await delay(400);
         break;
       case 'flip':
-        if (!this.flying) throw 'o drone recusou o comando: error Not joystick';
-        if (this.battery < 50) throw 'o drone recusou o comando: error No valid imu';
+        if (!this.flying || this.battery < 50) throw 'the drone refused the command: flip refused (code 0x01)';
         await delay(900);
         break;
       case 'stream_on':
@@ -243,15 +206,15 @@ export class MockBackend implements Backend {
         break;
       case 'take_photo':
         await delay(800);
-        this.events.emit({ type: 'photo_saved', path: 'C:\\Users\\voce\\Pictures\\Tello Pilot\\tello-foto.jpg' });
+        this.events.emit({ type: 'photo_saved', path: 'C:\\Users\\you\\Pictures\\Tello Pilot\\tello-photo.jpg' });
         break;
       case 'smart_video':
-        if (!this.flying) throw 'o drone recusou o comando: precisa estar voando';
+        if (!this.flying) throw 'the drone refused the command: smart_video refused (code 0x01)';
         break;
       default:
         await delay(100);
     }
-    this.record('rx', 'cmd', 'ok');
+    this.record('rx', 'app', 'ok');
     return 'ok';
   }
 
@@ -289,23 +252,19 @@ export class MockBackend implements Backend {
   }
 
   async exportLog(stamp: string): Promise<string> {
-    return `Documentos/Tello Pilot/logs/tello-log-${stamp}.jsonl (simulado)`;
-  }
-
-  async saveSnapshot(_png: Uint8Array, stamp: string): Promise<string> {
-    return `Imagens/Tello Pilot/tello-${stamp}.png (simulado)`;
+    return `Documents/Tello Pilot/logs/tello-log-${stamp}.jsonl (simulated)`;
   }
 
   private recordingSince = 0;
 
   async startRecording(stamp: string): Promise<string> {
     this.recordingSince = performance.now();
-    return `Vídeos/Tello Pilot/tello-video-${stamp}.mp4 (simulado)`;
+    return `Videos/Tello Pilot/tello-video-${stamp}.mp4 (simulated)`;
   }
 
   async stopRecording(): Promise<RecordingResult> {
     const seconds = (performance.now() - this.recordingSince) / 1000;
-    return { path: 'Vídeos/Tello Pilot/tello-video.mp4 (simulado)', frames: Math.round(seconds * 30), seconds };
+    return { path: 'Videos/Tello Pilot/tello-video.mp4 (simulated)', frames: Math.round(seconds * 30), seconds };
   }
 
   async openFolder(_kind: FolderKind): Promise<void> {}
@@ -313,7 +272,7 @@ export class MockBackend implements Backend {
   async openReport(_path: string): Promise<void> {}
 
   async logNote(text: string): Promise<void> {
-    console.info(`[caixa-preta] ui: ${text}`);
+    console.info(`[log] ui: ${text}`);
   }
 
   /** Uma posição a cada 2 s, como alguém girando o drone com calma. */
@@ -332,7 +291,7 @@ export class MockBackend implements Backend {
 
   /** Resumo como o do tello-core; com `?conditions=` aparece uma causa. */
   private flightReport(): void {
-    const conditions = new URLSearchParams(location.search).get('conditions');
+    const conditions = param('conditions');
     const seconds = (performance.now() - this.flightStart) / 1000;
     const summary: FlightSummary = {
       started_unix_ms: Date.now() - seconds * 1000,
@@ -343,18 +302,17 @@ export class MockBackend implements Backend {
       max_height_cm: 180,
       wifi_min: 72,
       wifi_avg: 88,
-      video_loss_avg: this.caps?.protocol === 'app' ? 0.4 : null,
-      temp_max_c: 66,
+      video_loss_avg: 0.4,
       warnings: conditions ? conditions.split(',').length : 0,
       link_lost_s: 0,
-      causes: conditions ? ['Pouca luz para a câmera de baixo em 40% do voo: o drone perde a referência.'] : [],
+      causes: conditions ? ['Too dark for the downward camera during 40% of the flight: the drone loses track of the ground and drifts.'] : [],
     };
-    const path = `C:\\Users\\voce\\Documents\\Tello Pilot\\logs\\voo-${stamp()}.html`;
+    const path = `C:\\Users\\you\\Documents\\Tello Pilot\\logs\\flight-${stamp()}.html`;
     this.events.emit({ type: 'flight_report', path, summary });
   }
 
   async landAndQuit(): Promise<void> {
-    await this.disconnect();
+    await this.stop();
   }
 
   private effectiveSticks(): Sticks {
@@ -380,29 +338,23 @@ export class MockBackend implements Backend {
     const t: Telemetry = {
       battery: Math.round(this.battery),
       height_cm: this.flying ? Math.round(this.height) : 0,
-      tof_cm: this.flying ? Math.round(this.height) + 10 : 10,
-      baro_m: 100 + this.height / 100,
-      temp_low_c: 62,
-      temp_high_c: 65,
       pitch_deg: this.flying ? Math.round(-s.pitch * 15) : 0,
       roll_deg: this.flying ? Math.round(s.roll * 15) : 0,
       yaw_deg: Math.round(this.yaw),
       speed_x: this.flying ? Math.round(s.pitch * 30) : 0,
       speed_y: this.flying ? Math.round(s.roll * 30) : 0,
       speed_z: this.flying ? Math.round(-s.throttle * 10) : 0,
-      accel: [-3, 2, -998],
       flight_time_s: Math.round(this.motorTime),
       wifi_strength: 90,
       flying: this.flying,
-      mission_pad: null,
       battery_low: this.battery < 20,
-      light_strength: this.caps?.protocol === 'app' ? 0 : null,
+      light_strength: 0,
       fast_mode: null,
-      wind: this.caps?.protocol === 'app' ? false : null,
-      wifi_interference: this.caps?.protocol === 'app' ? 0 : null,
+      wind: false,
+      wifi_interference: 0,
     };
     this.events.emit({ type: 'telemetry', data: t });
-    if (Math.random() < 0.3) this.record('rx', 'state', `h:${t.height_cm};bat:${t.battery};yaw:${t.yaw_deg};`);
+    if (Math.random() < 0.3) this.record('rx', 'app', `flight (0x0056) h:${t.height_cm} bat:${t.battery}`);
   }
 
   private async startVideo(): Promise<void> {
@@ -422,17 +374,16 @@ export class MockBackend implements Backend {
     this.statsTimer = window.setInterval(() => this.videoStats(), 1000);
   }
 
-  /** Resumo do vídeo como o do tello-core; `?videoloss=8` simula perda no modo App. */
+  /** Resumo do vídeo como o do tello-core; `?videoloss=8` simula perda de pacotes. */
   private videoStats(): void {
-    const app = this.caps?.protocol === 'app';
     const p = this.videoPolicy;
-    const loss = Number(new URLSearchParams(location.search).get('videoloss') ?? 0);
-    const level = app && (p.adaptive || p.level > 0) ? Math.max(1, p.level - (loss > 5 ? 1 : 0)) : null;
+    const loss = Number(param('videoloss') ?? 0);
+    const level = p.adaptive || p.level > 0 ? Math.max(1, p.level - (loss > 5 ? 1 : 0)) : null;
     this.events.emit({
       type: 'video_stats',
       fps: 30,
       kbps: level ? Math.round(VIDEO_MBPS[level] * 900) : 2400,
-      loss_pct: app ? loss : null,
+      loss_pct: loss,
       level,
     });
   }

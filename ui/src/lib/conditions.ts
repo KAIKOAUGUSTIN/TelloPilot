@@ -4,8 +4,8 @@ import type { IconName } from './icons';
 import type { Condition } from './types';
 
 export const CONDITIONS: Record<Condition, { label: string; icon: IconName }> = {
-  low_light: { label: 'Pouca luz', icon: 'sun-dim' },
-  wind: { label: 'Vento forte', icon: 'wind' },
-  weak_signal: { label: 'Sinal Wi-Fi fraco', icon: 'wifi-low' },
-  high_altitude: { label: 'Acima de 6 m', icon: 'mountain' },
+  low_light: { label: 'Low light', icon: 'sun-dim' },
+  wind: { label: 'Strong wind', icon: 'wind' },
+  weak_signal: { label: 'Weak Wi-Fi', icon: 'wifi-low' },
+  high_altitude: { label: 'Above 6 m', icon: 'mountain' },
 };

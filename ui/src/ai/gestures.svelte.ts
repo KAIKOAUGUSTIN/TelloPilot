@@ -47,7 +47,7 @@ let stops: (() => void)[] = [];
 
 function note(text: string): void {
   void backendRef()
-    ?.logNote(`IA: ${text}`)
+    ?.logNote(`AI: ${text}`)
     .catch(() => {});
 }
 
@@ -55,7 +55,7 @@ function note(text: string): void {
 export function toggleGestures(): void {
   if (gestures.on) return stopGestures();
   const why = aiBlocker();
-  if (why) return void toast('warn', 'Não deu para ligar os gestos', why);
+  if (why) return void toast('warn', "Can't turn on gestures", why);
   filter = new GestureFilter();
   trigger = new PhotoTrigger();
   guide = null;
@@ -71,8 +71,8 @@ export function toggleGestures(): void {
       return () => clearInterval(timer);
     })(),
   ];
-  note('gestos ligados');
-  toast('ok', 'Gestos ligados', 'V: foto em 3 s. Palma aberta: guia o drone no ar. Punho fechado: para tudo.');
+  note('gestures on');
+  toast('ok', 'Gestures on', 'V sign: photo in 3 s. Open palm: guide the drone in the air. Fist: stop everything.');
 }
 
 /** Desliga os gestos. Sem motivo = pedido do usuário. */
@@ -85,8 +85,8 @@ export function stopGestures(reason?: string): void {
   stopHands();
   setHandRegion(null);
   Object.assign(gestures, { on: false, gesture: 'none', palm: null, guiding: false, countdown: null });
-  if (reason) toast('warn', 'Gestos desligados', reason);
-  note(`gestos desligados${reason ? `: ${reason}` : ''}`);
+  if (reason) toast('warn', 'Gestures off', reason);
+  note(`gestures off${reason ? `: ${reason}` : ''}`);
 }
 
 /** Controle manual, pairar, pousar ou emergência: larga a guia e cancela a foto (os gestos continuam ligados). */
@@ -95,8 +95,8 @@ export function interruptGestures(): void {
   if (trigger.counting) {
     trigger.cancel();
     gestures.countdown = null;
-    toast('info', 'Foto cancelada', 'O controle voltou para você.');
-    note('foto do V cancelada');
+    toast('info', 'Photo canceled', 'You have control again.');
+    note('V photo canceled');
   }
   if (guide) {
     needRelease = true;
@@ -106,7 +106,7 @@ export function interruptGestures(): void {
 
 function heightCm(): number | null {
   const t = drone.telemetry;
-  return t?.tof_cm ?? t?.height_cm ?? null;
+  return t?.height_cm ?? null;
 }
 
 /** Quem comanda: a pessoa seguida; senão, a maior perto do centro (a mesma enquanto der). */
@@ -139,7 +139,7 @@ function step(r: AiResult): void {
 
   if (trigger.see(stable, filter.since, r.ts)) {
     gestures.countdown = trigger.remaining(r.ts);
-    note('V: foto em 3 s');
+    note('V: photo in 3 s');
   }
 
   if (stable === 'palm' && isFlying() && !needRelease && commander) {
@@ -165,10 +165,10 @@ function fist(): void {
   trigger.cancel();
   gestures.countdown = null;
   endGuide();
-  if (autopilot.follow) stopAutopilot('Punho fechado', 'info');
+  if (autopilot.follow) stopAutopilot('Fist', 'info');
   // No ar, sempre confirma (a palma pode ter soltado um instante antes do punho valer).
-  else if (busy || isFlying()) toast('info', 'Parado', 'Punho fechado: o drone fica pairando.');
-  note('punho fechado');
+  else if (busy || isFlying()) toast('info', 'Stopped', 'Fist: the drone hovers in place.');
+  note('fist');
 }
 
 function startGuide(palm: Point, body: Box): void {
@@ -176,7 +176,7 @@ function startGuide(palm: Point, body: Box): void {
   out = NEUTRAL;
   outAt = performance.now();
   gestures.guiding = true;
-  note('mão: guiando');
+  note('hand: guiding');
 }
 
 function guideStep(palm: Point | null, body: Box): void {
@@ -194,24 +194,24 @@ function endGuide(): void {
   out = NEUTRAL;
   gestures.guiding = false;
   reportAi('hand', NEUTRAL);
-  note('mão: guia solta');
+  note('hand: guide released');
 }
 
 /** Contagem da foto e o que não depende das análises. */
 function watch(): void {
   const now = performance.now();
-  if (!settings.aiEnabled) return stopGestures('IA desligada');
-  if (ai.status !== 'ready') return stopGestures('A IA parou');
-  if (ai.hands === 'error') return stopGestures(`O reconhecedor de mãos falhou: ${ai.handsError ?? 'erro desconhecido'}`);
-  if (drone.conn !== 'connected') return stopGestures('Conexão encerrada');
-  if (drone.linkLost || drone.reconnecting) return stopGestures('Sinal do drone perdido');
-  if (!drone.videoOn) return stopGestures('Vídeo desligado');
-  if (!input.focused) return stopGestures(platform.mobile ? 'App em segundo plano' : 'Janela sem foco');
+  if (!settings.aiEnabled) return stopGestures('AI turned off');
+  if (ai.status !== 'ready') return stopGestures('AI stopped');
+  if (ai.hands === 'error') return stopGestures(`The hand recognizer failed: ${ai.handsError ?? 'unknown error'}`);
+  if (drone.conn !== 'connected') return stopGestures('Drone link lost');
+  if (drone.linkLost) return stopGestures('Drone link lost');
+  if (!drone.videoOn) return stopGestures('Video turned off');
+  if (!input.focused) return stopGestures(platform.mobile ? 'App in the background' : 'Window lost focus');
   if (guide && !isFlying()) endGuide();
   if (trigger.tick(now)) {
     gestures.countdown = null;
     photo();
-    note('foto pelo V');
+    note('photo from V sign');
   } else {
     gestures.countdown = trigger.remaining(now);
   }

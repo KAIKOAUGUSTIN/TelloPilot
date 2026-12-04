@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
 
-  import ConnectScreen from './components/ConnectScreen.svelte';
   import DebugLog from './components/DebugLog.svelte';
   import FlightView from './components/FlightView.svelte';
   import Icon from './components/Icon.svelte';
@@ -16,7 +15,7 @@
     photo,
     toggleRecording,
   } from './lib/commands.svelte';
-  import { drone, initDrone, landAndQuit } from './lib/drone.svelte';
+  import { drone, initDrone, landAndQuit, startSession } from './lib/drone.svelte';
   import { startPlatform } from './lib/platform.svelte';
   import { settings } from './lib/settings.svelte';
   import { keepScreenOn } from './lib/wakelock';
@@ -48,6 +47,8 @@
     void initDrone().then((b) => {
       stops.push(startPlatform(b));
       stops.push(startMixer((s) => b.setSticks(s), () => drone.conn === 'connected'));
+      // Sem tela de conexão: a sessão procura o drone desde já e conecta sozinha.
+      void startSession();
     });
     return () => stops.forEach((s) => s());
   });
@@ -65,11 +66,7 @@
   });
 </script>
 
-{#if drone.conn === 'connected'}
-  <FlightView onSettings={() => (settingsOpen = true)} onLog={() => (logOpen = !logOpen)} {logOpen} />
-{:else}
-  <ConnectScreen onOpenLog={() => (logOpen = true)} />
-{/if}
+<FlightView onSettings={() => (settingsOpen = true)} onLog={() => (logOpen = !logOpen)} {logOpen} />
 
 <SettingsDrawer bind:open={settingsOpen} />
 <DebugLog bind:open={logOpen} />
@@ -79,11 +76,11 @@
   <div class="modal-scrim">
     <div class="modal" role="alertdialog" aria-labelledby="close-title">
       <Icon name="triangle-alert" size={26} />
-      <h2 id="close-title">O drone está voando</h2>
-      <p>Se o app fechar agora, o drone fica sem comandos e pousa sozinho depois de alguns segundos.</p>
+      <h2 id="close-title">The drone is flying</h2>
+      <p>If the app closes now, the drone gets no more commands and lands by itself after a few seconds.</p>
       <div class="actions">
-        <button class="btn ghost" onclick={() => (drone.confirmClose = false)}>Continuar voando</button>
-        <button class="btn primary" onclick={landAndQuit}><Icon name="plane-landing" size={16} /> Pousar e sair</button>
+        <button class="btn ghost" onclick={() => (drone.confirmClose = false)}>Keep flying</button>
+        <button class="btn primary" onclick={landAndQuit}><Icon name="plane-landing" size={16} /> Land and quit</button>
       </div>
     </div>
   </div>
@@ -96,14 +93,14 @@
     z-index: 70;
     display: grid;
     place-items: center;
-    background: rgb(0 0 0 / 0.55);
+    background: rgb(0 0 0 / 0.6);
   }
 
   .modal {
     width: min(420px, calc(100vw - 32px));
-    padding: 24px;
-    border: 1px solid var(--border);
-    border-radius: 16px;
+    padding: 20px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
     background: var(--surface);
     color: var(--warn);
     box-shadow: var(--shadow);
@@ -112,7 +109,8 @@
   h2 {
     margin: 10px 0 6px;
     color: var(--text);
-    font: 700 18px var(--font-display);
+    font-size: 17px;
+    font-weight: 600;
   }
 
   p {

@@ -10,34 +10,35 @@
   import { gestures, toggleGestures } from '../ai/gestures.svelte';
   import Icon from './Icon.svelte';
 
+  const online = $derived(drone.conn === 'connected');
   const flying = $derived(isFlying());
   const busy = $derived(!!drone.busy);
 </script>
 
 <div class="col left">
   {#if flying}
-    <button class="act big land" disabled={busy} onclick={land} aria-label="Pousar">
-      <Icon name="plane-landing" size={24} />
-      <span>Pousar</span>
+    <button class="act big land" disabled={!online || busy} onclick={land} aria-label="Land">
+      <Icon name="plane-landing" size={22} />
+      <span>Land</span>
     </button>
   {:else}
     <button
       class="act big takeoff"
       style="--p: {hold.takeoff}"
-      disabled={busy}
+      disabled={!online || busy}
       onpointerdown={beginTakeoffHold}
       onpointerup={endTakeoffHold}
       onpointerleave={endTakeoffHold}
       onpointercancel={endTakeoffHold}
-      aria-label="Segure para decolar"
+      aria-label="Hold to take off"
     >
-      <Icon name="plane-takeoff" size={24} />
-      <span>Segure</span>
+      <Icon name="plane-takeoff" size={22} />
+      <span>Hold</span>
     </button>
   {/if}
-  <button class="act" disabled={!flying} onclick={hover} aria-label="Pairar">
+  <button class="act" disabled={!online || !flying} onclick={hover} aria-label="Hover">
     <Icon name="pause" size={18} />
-    <span>Pairar</span>
+    <span>Hover</span>
   </button>
   {#if settings.aiEnabled}
     <button
@@ -45,36 +46,42 @@
       class:on={autopilot.follow || autopilot.selecting}
       disabled={!drone.videoOn && !autopilot.follow}
       onclick={toggleFollow}
-      aria-label={autopilot.follow ? 'Parar de seguir' : autopilot.selecting ? 'Cancelar a escolha' : 'Seguir'}
+      aria-label={autopilot.follow ? 'Stop following' : autopilot.selecting ? 'Cancel choosing' : 'Follow'}
     >
       <Icon name="scan-eye" size={18} />
-      <span>{autopilot.follow ? 'Parar' : autopilot.selecting ? 'Cancelar' : 'Seguir'}</span>
+      <span>{autopilot.follow ? 'Stop' : autopilot.selecting ? 'Cancel' : 'Follow'}</span>
     </button>
     <button
       class="act gestures"
       class:on={gestures.on}
       disabled={!drone.videoOn && !gestures.on}
       onclick={toggleGestures}
-      aria-label={gestures.on ? 'Desligar os gestos' : 'Gestos'}
+      aria-label={gestures.on ? 'Turn gestures off' : 'Gestures'}
     >
       <Icon name="hand" size={18} />
-      <span>Gestos</span>
+      <span>Gestures</span>
     </button>
   {/if}
 </div>
 
 <div class="col right">
-  <button class="act big shutter" onclick={photo} aria-label="Foto">
-    <Icon name="camera" size={24} />
-    <span>Foto</span>
+  <button class="act big shutter" disabled={!online} onclick={photo} aria-label="Photo">
+    <Icon name="camera" size={22} />
+    <span>Photo</span>
   </button>
-  <button class="act rec" class:recording={!!drone.recording} onclick={toggleRecording} aria-label="Gravar vídeo">
+  <button
+    class="act rec"
+    class:recording={!!drone.recording}
+    disabled={!online && !drone.recording}
+    onclick={toggleRecording}
+    aria-label="Record video"
+  >
     {#if drone.recording}
       <span class="rec-dot"></span>
       <span class="num">{elapsed(drone.recording.since)}</span>
     {:else}
       <Icon name="circle-dot" size={18} />
-      <span>Gravar</span>
+      <span>Record</span>
     {/if}
   </button>
 </div>
@@ -119,15 +126,12 @@
     gap: 1px;
     width: 52px;
     height: 52px;
-    border: 1px solid rgb(255 255 255 / 0.16);
+    border: 1px solid rgb(255 255 255 / 0.3);
     border-radius: 50%;
-    background: var(--glass);
-    backdrop-filter: blur(8px);
+    background: rgb(0 0 0 / 0.55);
     color: var(--hud);
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    font-size: 10px;
+    font-weight: 500;
     touch-action: none;
     cursor: pointer;
   }
@@ -146,35 +150,33 @@
     transform: scale(0.96);
   }
 
-  /* Anel que enche enquanto o dedo segura o botão. */
+  /* Setor que enche enquanto o dedo segura o botão. */
   .takeoff {
-    border-color: rgb(45 212 238 / 0.55);
+    border-color: rgb(255 255 255 / 0.8);
     background:
-      conic-gradient(rgb(45 212 238 / 0.45) calc(var(--p) * 1turn), transparent 0),
-      var(--glass);
-    color: var(--accent);
+      conic-gradient(rgb(255 255 255 / 0.35) calc(var(--p) * 1turn), transparent 0),
+      rgb(0 0 0 / 0.55);
   }
 
   .land {
-    border-color: rgb(251 191 36 / 0.55);
+    border-color: var(--warn);
     color: var(--warn);
   }
 
   .follow.on,
   .gestures.on {
-    border-color: rgb(45 212 238 / 0.7);
-    background: rgb(45 212 238 / 0.25);
-    color: var(--accent);
+    border-color: #fff;
+    background: rgb(255 255 255 / 0.85);
+    color: #111;
   }
 
   .shutter {
-    border-color: rgb(255 255 255 / 0.4);
+    border-color: rgb(255 255 255 / 0.8);
   }
 
   .rec.recording {
-    border-color: rgb(244 63 94 / 0.6);
-    background: rgb(244 63 94 / 0.22);
-    color: var(--text);
+    border-color: var(--danger);
+    color: var(--hud);
   }
 
   .rec-dot {

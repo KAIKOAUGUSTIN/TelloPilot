@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { drone } from '../lib/drone.svelte';
+  import { drone, showLinkPanel } from '../lib/drone.svelte';
   import { platform } from '../lib/platform.svelte';
   import { settings } from '../lib/settings.svelte';
   import { report } from '../input/mixer.svelte';
@@ -8,6 +8,7 @@
   import AiOverlay from './AiOverlay.svelte';
   import Hud from './Hud.svelte';
   import Icon from './Icon.svelte';
+  import LinkStatus from './LinkStatus.svelte';
   import QuickActions from './QuickActions.svelte';
   import Sidebar from './Sidebar.svelte';
   import TopBar from './TopBar.svelte';
@@ -30,8 +31,8 @@
     report('mouse', toDrone(left, right, settings.stickMode, settings.invertPitch));
   });
 
-  const leftHint = $derived(settings.stickMode === 2 ? 'Altura · Giro' : 'Frente · Giro');
-  const rightHint = $derived(settings.stickMode === 2 ? 'Frente · Lados' : 'Altura · Lados');
+  const leftHint = $derived(settings.stickMode === 2 ? 'Altitude · Yaw' : 'Forward · Yaw');
+  const rightHint = $derived(settings.stickMode === 2 ? 'Forward · Sideways' : 'Altitude · Sideways');
 
   $effect(() => {
     if (!platform.compact) menuOpen = false;
@@ -46,36 +47,36 @@
       <AiOverlay {stats} />
     {/if}
     <Hud {stats} />
+    {#if showLinkPanel()}
+      <LinkStatus {onSettings} onLog={() => !logOpen && onLog()} />
+    {/if}
     {#if platform.compact}
       <QuickActions />
     {/if}
     {#if settings.showSticks}
       <div class="sticks">
-        <VirtualStick bind:value={left} label="Stick esquerdo" hint={leftHint} size={stickSize} />
-        <VirtualStick bind:value={right} label="Stick direito" hint={rightHint} size={stickSize} />
+        <VirtualStick bind:value={left} label="Left stick" hint={leftHint} size={stickSize} />
+        <VirtualStick bind:value={right} label="Right stick" hint={rightHint} size={stickSize} />
       </div>
     {/if}
     {#if drone.noState && !firewallDismissed}
       <div class="firewall" role="alert">
         <Icon name="shield" size={20} />
         <div>
-          <strong>A telemetria não está chegando</strong>
+          <strong>Telemetry isn't arriving</strong>
           {#if platform.os === 'windows'}
             <p>
-              O drone aceita comandos, mas o Windows está bloqueando as respostas (UDP 8890/11111). Abra
-              <b>Segurança do Windows → Firewall → Permitir um aplicativo</b> e marque o Tello Pilot em
-              <b>Redes públicas</b>, ou reinstale o app como administrador.
+              The drone accepts commands, but Windows is blocking its replies. Open
+              <b>Windows Security → Firewall → Allow an app</b> and tick Tello Pilot under <b>Public networks</b>, or
+              reinstall the app as administrator.
             </p>
           {:else if platform.mobile}
-            <p>O drone aceita comandos, mas as respostas não chegam. Confira se o celular continua no Wi-Fi do drone.</p>
+            <p>The drone accepts commands, but its replies don't arrive. Check that the phone is still on the drone's Wi-Fi.</p>
           {:else}
-            <p>
-              O drone aceita comandos, mas as respostas (UDP 8890/11111) não chegam. Libere essas portas no firewall do
-              sistema.
-            </p>
+            <p>The drone accepts commands, but its replies don't arrive. Allow incoming UDP for Tello Pilot in the system firewall.</p>
           {/if}
         </div>
-        <button class="icon-btn" aria-label="Fechar" onclick={() => (firewallDismissed = true)}><Icon name="x" /></button>
+        <button class="icon-btn" aria-label="Close" onclick={() => (firewallDismissed = true)}><Icon name="x" /></button>
       </div>
     {/if}
   </main>
@@ -85,8 +86,8 @@
     {/if}
     <div class="slide" class:open={menuOpen} inert={!menuOpen}>
       <header>
-        <h2>Comandos</h2>
-        <button class="icon-btn" aria-label="Fechar" onclick={() => (menuOpen = false)}><Icon name="x" /></button>
+        <h2>Commands</h2>
+        <button class="icon-btn" aria-label="Close" onclick={() => (menuOpen = false)}><Icon name="x" /></button>
       </header>
       <Sidebar />
     </div>
@@ -98,7 +99,7 @@
 <style>
   .flight {
     display: grid;
-    grid-template-columns: 1fr 312px;
+    grid-template-columns: 1fr 300px;
     grid-template-rows: auto 1fr;
     height: 100%;
   }
@@ -138,7 +139,7 @@
     position: fixed;
     inset: 0;
     z-index: 20;
-    background: rgb(0 0 0 / 0.4);
+    background: rgb(0 0 0 / 0.5);
   }
 
   /* Barra lateral como painel deslizante no celular. */
@@ -150,7 +151,7 @@
     z-index: 21;
     display: flex;
     flex-direction: column;
-    width: min(340px, 88vw);
+    width: min(330px, 88vw);
     padding: var(--safe-top) var(--safe-right) var(--safe-bottom) 0;
     border-left: 1px solid var(--border);
     background: var(--bg-2);
@@ -158,14 +159,14 @@
     transform: translateX(100%);
     visibility: hidden;
     transition:
-      transform 0.2s ease-out,
-      visibility 0s 0.2s;
+      transform 0.18s ease-out,
+      visibility 0s 0.18s;
   }
 
   .slide.open {
     transform: none;
     visibility: visible;
-    transition: transform 0.2s ease-out;
+    transition: transform 0.18s ease-out;
   }
 
   .slide header {
@@ -177,7 +178,8 @@
 
   .slide h2 {
     margin: 0;
-    font: 700 16px var(--font-display);
+    font-size: 15px;
+    font-weight: 600;
   }
 
   .slide :global(.side) {
@@ -188,22 +190,25 @@
 
   .firewall {
     position: absolute;
-    top: 64px;
+    z-index: 3;
+    top: 56px;
     left: 50%;
     transform: translateX(-50%);
     display: flex;
     gap: 12px;
     width: min(560px, 90%);
-    padding: 14px 10px 14px 16px;
-    border: 1px solid rgb(251 191 36 / 0.45);
+    padding: 12px 8px 12px 14px;
+    border: 1px solid var(--border-strong);
+    border-left: 3px solid var(--warn);
     border-radius: var(--radius);
-    background: rgb(26 21 8 / 0.94);
+    background: var(--surface);
     color: var(--warn);
     box-shadow: var(--shadow);
   }
 
   .firewall strong {
     color: var(--text);
+    font-weight: 600;
   }
 
   .firewall p {
@@ -214,5 +219,6 @@
 
   .firewall b {
     color: var(--text);
+    font-weight: 600;
   }
 </style>

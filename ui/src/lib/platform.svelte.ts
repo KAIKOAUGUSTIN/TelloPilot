@@ -29,19 +29,19 @@ export function startPlatform(backend: Backend): () => void {
 
 /** Onde o usuário encontra as fotos e os vídeos no aparelho. */
 export function mediaHint(): string {
-  if (platform.os === 'ios') return 'Fotos e vídeos ficam no app Arquivos, em "Tello Pilot".';
-  if (platform.os === 'android') return 'Fotos e vídeos ficam na galeria, na pasta "Tello Pilot".';
+  if (platform.os === 'ios') return 'Photos and videos are in the Files app, under "Tello Pilot".';
+  if (platform.os === 'android') return 'Photos and videos are in the gallery, in the "Tello Pilot" folder.';
   return '';
 }
 
 /** Onde o usuário encontra os logs e os relatórios de voo no aparelho. */
 export function logsHint(): string {
-  if (platform.os === 'ios') return 'no app Arquivos, em "Tello Pilot" → "Logs"';
-  if (platform.os === 'android') return 'na pasta "Documents/Tello Pilot" do aparelho';
+  if (platform.os === 'ios') return 'in the Files app, under "Tello Pilot" → "Logs"';
+  if (platform.os === 'android') return 'in the "Documents/Tello Pilot" folder on the device';
   return '';
 }
 
-/** "celular" ou "computador", para os textos de ajuda. */
+/** "phone" ou "computer", para os textos de ajuda. */
 export function deviceWord(): string {
-  return platform.mobile ? 'celular' : 'computador';
+  return platform.mobile ? 'phone' : 'computer';
 }

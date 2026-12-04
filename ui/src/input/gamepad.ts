@@ -122,7 +122,7 @@ export function startGamepad(): () => void {
   const onConnect = (e: GamepadEvent) => {
     activeIndex = e.gamepad.index;
     input.gamepad = cleanName(e.gamepad.id);
-    toast('ok', 'Controle conectado', cleanName(e.gamepad.id));
+    toast('ok', 'Controller connected', cleanName(e.gamepad.id));
     rumble(e.gamepad, 200, 0.3, 0.5);
   };
   const onDisconnect = (e: GamepadEvent) => {
@@ -132,7 +132,7 @@ export function startGamepad(): () => void {
       prev = [];
       report('gamepad', NEUTRAL);
       endTakeoffHold();
-      toast('warn', 'Controle desconectado', isFlying() ? 'O drone está pairando no lugar.' : undefined);
+      toast('warn', 'Controller disconnected', isFlying() ? 'The drone is hovering in place.' : undefined);
     }
   };
   window.addEventListener('gamepadconnected', onConnect);

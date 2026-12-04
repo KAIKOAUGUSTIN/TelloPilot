@@ -106,12 +106,6 @@ export class H264Player {
     this.closeDecoder();
   }
 
-  async snapshotPng(): Promise<Uint8Array> {
-    const blob = await new Promise<Blob | null>((r) => this.canvas.toBlob(r, 'image/png'));
-    if (!blob) throw new Error('sem imagem para capturar');
-    return new Uint8Array(await blob.arrayBuffer());
-  }
-
   private async configure(codec: string): Promise<void> {
     this.configuring = true;
     this.closeDecoder();
@@ -163,7 +157,7 @@ export class H264Player {
   }
 
   private fail(e: unknown): void {
-    console.warn('erro no decodificador de vídeo', e);
+    console.warn('video decoder error', e);
     this.stats.errors++;
     this.closeDecoder();
     this.codec = null;

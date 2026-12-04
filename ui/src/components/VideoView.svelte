@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
 
   import { analyzeFrame } from '../ai/engine.svelte';
-  import { setSnapshotProvider } from '../lib/commands.svelte';
   import { drone, initDrone, startVideo } from '../lib/drone.svelte';
   import { platform } from '../lib/platform.svelte';
   import { H264Player, type PlayerStats } from '../video/player';
@@ -18,18 +17,18 @@
   const codecHint = $derived(
     (
       {
-        windows: 'No Windows isso não deve acontecer: atualize o Microsoft Edge WebView2.',
-        linux: 'No Linux, instale os plugins do GStreamer (gstreamer1.0-libav e gstreamer1.0-plugins-bad).',
-        android: 'Atualize o "Android System WebView" pela Play Store.',
-        ios: 'O vídeo precisa do iOS 16.4 ou mais novo.',
-        macos: 'O vídeo precisa do macOS 13 ou mais novo.',
+        windows: "This shouldn't happen on Windows: update Microsoft Edge WebView2.",
+        linux: 'On Linux, install the GStreamer plugins (gstreamer1.0-libav and gstreamer1.0-plugins-bad).',
+        android: 'Update "Android System WebView" from the Play Store.',
+        ios: 'Video needs iOS 16.4 or newer.',
+        macos: 'Video needs macOS 13 or newer.',
       } as Record<string, string>
-    )[platform.os] ?? 'Use um navegador com WebCodecs (Chrome, Edge ou Safari 16.4+).',
+    )[platform.os] ?? 'Use a browser with WebCodecs (Chrome, Edge or Safari 16.4+).',
   );
   const blockedHint = $derived(
     platform.os === 'windows'
-      ? 'Nenhum pacote chegou. Verifique o Firewall do Windows (redes públicas).'
-      : `Nenhum pacote chegou. Confira se o ${platform.mobile ? 'celular' : 'computador'} está no Wi-Fi do drone e se a porta UDP 11111 está liberada.`,
+      ? 'No packets arrived. Check the Windows Firewall (public networks).'
+      : `No packets arrived. Check that the ${platform.mobile ? 'phone' : 'computer'} is on the drone's Wi-Fi and that UDP port 6038 is open.`,
   );
 
   onMount(() => {
@@ -39,12 +38,10 @@
     void initDrone().then((b) => {
       off = b.onVideo((p) => player?.push(p));
     });
-    setSnapshotProvider(() => player!.snapshotPng());
     return () => {
       off();
       player?.close();
       player = null;
-      setSnapshotProvider(null);
     };
   });
 
@@ -62,19 +59,21 @@
   {#if !supported || stats?.unsupported}
     <div class="placeholder">
       <Icon name="triangle-alert" size={34} stroke={1.5} />
-      <p>Este sistema não decodifica o vídeo H.264 do drone{stats?.codec ? ` (${stats.codec})` : ''}.</p>
+      <p>This system can't decode the drone's H.264 video{stats?.codec ? ` (${stats.codec})` : ''}.</p>
       <p class="hint">{codecHint}</p>
     </div>
+  {:else if drone.conn !== 'connected'}
+    <!-- Sem link: o painel de procura (LinkStatus) fica por cima. -->
   {:else if !drone.videoOn}
     <div class="placeholder">
-      <Icon name="video" size={34} stroke={1.5} />
-      <p>Vídeo desligado</p>
-      <button class="btn" onclick={startVideo}><Icon name="video" size={16} /> Ligar vídeo</button>
+      <Icon name="video" size={30} stroke={1.5} />
+      <p>Video off</p>
+      <button class="btn" onclick={startVideo}><Icon name="video" size={16} /> Turn video on</button>
     </div>
   {:else if !hasFrames}
     <div class="placeholder">
-      <Icon name="refresh-ccw" size={30} stroke={1.5} class="spin" />
-      <p>Aguardando o vídeo do drone…</p>
+      <Icon name="refresh-ccw" size={28} stroke={1.5} class="spin" />
+      <p>Waiting for video from the drone…</p>
       {#if drone.noVideo}
         <p class="hint">{blockedHint}</p>
       {/if}
@@ -88,9 +87,7 @@
     inset: 0;
     display: grid;
     place-items: center;
-    background:
-      radial-gradient(ellipse at center, #111a26 0%, #06090d 75%),
-      #06090d;
+    background: #050505;
   }
 
   canvas {
@@ -113,16 +110,17 @@
     align-items: center;
     gap: 10px;
     max-width: 420px;
-    padding: 20px 24px;
+    padding: 18px 22px;
+    border: 1px solid var(--border);
     border-radius: var(--radius);
-    background: rgb(8 11 16 / 0.82);
+    background: rgb(17 17 19 / 0.9);
     color: var(--muted);
     text-align: center;
   }
 
   .placeholder p {
     margin: 0;
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .hint {

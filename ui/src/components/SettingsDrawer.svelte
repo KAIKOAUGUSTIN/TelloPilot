@@ -7,10 +7,11 @@
     drone,
     isFlying,
     run,
+    startSession,
   } from '../lib/drone.svelte';
   import { mbps } from '../lib/format';
   import { platform } from '../lib/platform.svelte';
-  import { resetSettings, saveSettings, settings } from '../lib/settings.svelte';
+  import { DRONE_IP, resetSettings, saveSettings, settings, SIMULATOR_IP } from '../lib/settings.svelte';
   import { input } from '../input/mixer.svelte';
   import { ai } from '../ai/engine.svelte';
   import Icon from './Icon.svelte';
@@ -18,14 +19,37 @@
   let { open = $bindable(false) }: { open?: boolean } = $props();
   // O WebView do Android não tem a Gamepad API; no iOS o controle funciona.
   const noGamepad = $derived(platform.os === 'android' && !input.gamepad);
+  const online = $derived(drone.conn === 'connected');
 
   function changed() {
     saveSettings();
     applySafety();
   }
 
-  // Só o modo App informa a perda de pacotes, que o ajuste automático usa.
-  const adaptive = $derived(settings.adaptiveVideo && drone.caps?.protocol === 'app');
+  // Endereço do drone: editado aqui e aplicado ao confirmar (reinicia a sessão).
+  const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+  let address = $state(settings.droneIp);
+  const addressValid = $derived(IPV4.test(address.trim()));
+  const addressDirty = $derived(address.trim() !== settings.droneIp);
+
+  function useAddress(ip: string) {
+    address = ip;
+    applyAddress();
+  }
+
+  function applyAddress() {
+    const ip = address.trim();
+    if (!IPV4.test(ip) || ip === settings.droneIp) return;
+    if (isFlying() && !confirm('The drone is flying. Changing the address drops the link and it lands by itself after ~15 s. Continue?')) {
+      address = settings.droneIp;
+      return;
+    }
+    settings.droneIp = ip;
+    saveSettings();
+    void startSession();
+  }
+
+  const adaptive = $derived(settings.adaptiveVideo);
 
   function videoChanged() {
     if (settings.adaptiveVideo && settings.videoLevel === 0) settings.videoLevel = 4;
@@ -38,28 +62,30 @@
   const flying = $derived(isFlying());
 
   function calibrate() {
-    if (!confirm('Tire as hélices antes de começar: você vai girar o drone com as mãos. Continuar?')) return;
+    if (!confirm("Take the propellers off first: you'll turn the drone around by hand. Continue?")) return;
     void run({ type: 'calibrate_imu' }, null);
   }
 
   // Calibração do centro de massa: o núcleo confere de novo antes de enviar.
   const height = $derived(drone.telemetry?.height_cm ?? null);
   const cogBlocker = $derived(
-    !flying
-      ? 'Decole para calibrar'
-      : height === null || height > COG_MAX_HEIGHT_CM
-        ? 'Desça para menos de 1,5 m'
-        : drone.busy
-          ? 'Aguarde'
-          : null,
+    !online
+      ? 'Not connected'
+      : !flying
+        ? 'Take off to calibrate'
+        : height === null || height > COG_MAX_HEIGHT_CM
+          ? 'Come down below 1.5 m'
+          : drone.busy
+            ? 'Wait'
+            : null,
   );
 
   function toggleAi(e: Event & { currentTarget: HTMLInputElement }) {
     const on = e.currentTarget.checked;
     if (on && !settings.aiAcknowledged) {
       const ok = confirm(
-        'A IA é experimental: ela reconhece e segue pessoas, carros e outras coisas no vídeo, no próprio aparelho e sem internet. Ela pode errar. ' +
-          'Mantenha sempre o controle e, se algo estranho acontecer, pare o drone (pairar) ou use a emergência. Continuar?',
+        'AI is experimental: it recognizes and follows people, cars and other things in the video, on this device and without internet. It can make mistakes. ' +
+          'Always stay in control and, if anything looks wrong, stop the drone (hover) or use the emergency stop. Continue?',
       );
       if (!ok) return void (e.currentTarget.checked = false);
       settings.aiAcknowledged = true;
@@ -70,92 +96,116 @@
 
   const aiStatus = $derived(
     ai.status === 'loading'
-      ? 'Carregando o modelo…'
+      ? 'Loading the model…'
       : ai.status === 'error'
-        ? `Não funcionou: ${ai.error}`
+        ? `Not working: ${ai.error}`
         : ai.status === 'ready'
           ? ai.hz > 0
-            ? `Pronta · ${ai.delegate} · ${ai.hz} análises/s · ${ai.ms} ms`
-            : `Pronta · ${ai.delegate} · aguardando o vídeo`
+            ? `Ready · ${ai.delegate} · ${ai.hz} analyses/s · ${ai.ms} ms`
+            : `Ready · ${ai.delegate} · waiting for video`
           : '',
   );
 
   const bars = $derived([
-    ['Giro', input.sticks.yaw],
-    ['Altura', input.sticks.throttle],
-    ['Lados', input.sticks.roll],
-    ['Frente', input.sticks.pitch],
+    ['Yaw', input.sticks.yaw],
+    ['Altitude', input.sticks.throttle],
+    ['Sideways', input.sticks.roll],
+    ['Forward', input.sticks.pitch],
   ] as const);
 </script>
 
 {#if open}
   <div class="scrim" role="presentation" onclick={() => (open = false)}></div>
-  <div class="drawer" class:compact={platform.compact} role="dialog" aria-label="Configurações">
+  <div class="drawer" class:compact={platform.compact} role="dialog" aria-label="Settings">
     <header>
-      <h2>Configurações</h2>
-      <button class="icon-btn" aria-label="Fechar" onclick={() => (open = false)}><Icon name="x" /></button>
+      <h2>Settings</h2>
+      <button class="icon-btn" aria-label="Close" onclick={() => (open = false)}><Icon name="x" /></button>
     </header>
 
     <div class="body">
       <section>
-        <h3 class="label"><Icon name="shield" size={14} /> Segurança</h3>
+        <h3 class="label"><Icon name="wifi" size={14} /> Connection</h3>
+        <span class="muted">
+          Tello Pilot connects by itself as soon as this {platform.mobile ? 'phone' : 'computer'} joins the drone's
+          Wi-Fi. The address only changes for the simulator.
+        </span>
+        <form
+          class="address"
+          onsubmit={(e) => {
+            e.preventDefault();
+            applyAddress();
+          }}
+        >
+          <label for="drone-ip">Drone address</label>
+          <input id="drone-ip" class:invalid={!addressValid} bind:value={address} spellcheck="false" autocomplete="off" />
+          <button class="btn" type="submit" disabled={!addressValid || !addressDirty}>Apply</button>
+        </form>
+        {#if settings.droneIp === SIMULATOR_IP}
+          <button class="link" onclick={() => useAddress(DRONE_IP)}>Use the real drone ({DRONE_IP})</button>
+        {:else}
+          <button class="link" onclick={() => useAddress(SIMULATOR_IP)}>Use the simulator ({SIMULATOR_IP})</button>
+        {/if}
+      </section>
+
+      <section>
+        <h3 class="label"><Icon name="shield" size={14} /> Safety</h3>
         <label class="row">
-          <span>Modo iniciante <small>sticks a 40% e altura máxima de 3 m</small></span>
+          <span>Beginner mode <small>sticks at 40% and a 3 m height limit</small></span>
           <input type="checkbox" bind:checked={settings.beginner} onchange={changed} />
         </label>
         <label class="slider" class:disabled={settings.beginner}>
-          <span>Limite dos sticks <b class="num">{settings.stickLimitPct}%</b></span>
+          <span>Stick limit <b class="num">{settings.stickLimitPct}%</b></span>
           <input type="range" min="20" max="100" step="5" bind:value={settings.stickLimitPct} disabled={settings.beginner} onchange={changed} />
         </label>
         <label class="slider" class:disabled={settings.beginner}>
-          <span>Altura máxima <b class="num">{settings.maxHeightM} m</b></span>
+          <span>Max height <b class="num">{settings.maxHeightM} m</b></span>
           <input type="range" min="1" max="30" step="1" bind:value={settings.maxHeightM} disabled={settings.beginner} onchange={changed} />
         </label>
         <label class="slider">
-          <span>Pouso automático com bateria em <b class="num">{settings.autoLandBattery > 0 ? `${settings.autoLandBattery}%` : 'desligado'}</b></span>
+          <span>Auto land at battery <b class="num">{settings.autoLandBattery > 0 ? `${settings.autoLandBattery}%` : 'off'}</b></span>
           <input type="range" min="0" max="30" step="1" bind:value={settings.autoLandBattery} onchange={changed} />
         </label>
       </section>
 
       <section>
-        <h3 class="label"><Icon name="gamepad-2" size={14} /> Controles</h3>
+        <h3 class="label"><Icon name="gamepad-2" size={14} /> Controls</h3>
         <div class="row">
-          <span>Modo dos sticks <small>{settings.stickMode === 2 ? 'esquerdo: altura e giro' : 'esquerdo: frente e giro'}</small></span>
+          <span>Stick mode <small>{settings.stickMode === 2 ? 'left: altitude and yaw' : 'left: forward and yaw'}</small></span>
           <div class="seg">
             {#each [1, 2] as m (m)}
-              <button class:sel={settings.stickMode === m} onclick={() => ((settings.stickMode = m as 1 | 2), changed())}>Modo {m}</button>
+              <button class:sel={settings.stickMode === m} onclick={() => ((settings.stickMode = m as 1 | 2), changed())}>Mode {m}</button>
             {/each}
           </div>
         </div>
         <label class="slider">
-          <span>Zona morta <b class="num">{Math.round(settings.deadzone * 100)}%</b></span>
+          <span>Dead zone <b class="num">{Math.round(settings.deadzone * 100)}%</b></span>
           <input type="range" min="0" max="0.3" step="0.01" bind:value={settings.deadzone} onchange={changed} />
         </label>
         <label class="slider">
-          <span>Expo (suavidade no centro) <b class="num">{Math.round(settings.expo * 100)}%</b></span>
+          <span>Expo (softer around center) <b class="num">{Math.round(settings.expo * 100)}%</b></span>
           <input type="range" min="0" max="0.8" step="0.05" bind:value={settings.expo} onchange={changed} />
         </label>
         <label class="row">
-          <span>Inverter frente/trás</span>
+          <span>Invert forward/back</span>
           <input type="checkbox" bind:checked={settings.invertPitch} onchange={changed} />
         </label>
         {#if !noGamepad}
           <label class="row">
-            <span>Vibração do controle</span>
+            <span>Controller vibration</span>
             <input type="checkbox" bind:checked={settings.rumble} onchange={changed} />
           </label>
         {/if}
         <label class="row">
-          <span>Mostrar sticks na tela</span>
+          <span>Show on-screen sticks</span>
           <input type="checkbox" bind:checked={settings.showSticks} onchange={changed} />
         </label>
         <div class="monitor">
           <span class="muted">
             {input.gamepad
-              ? `Controle: ${input.gamepad}`
+              ? `Controller: ${input.gamepad}`
               : noGamepad
-                ? 'Controle Xbox ainda não funciona no Android: use os sticks na tela'
-                : 'Nenhum controle detectado — aperte um botão do controle'}
+                ? "Xbox controllers don't work on Android yet: use the on-screen sticks"
+                : 'No controller detected — press a button on the controller'}
           </span>
           {#each bars as [name, v] (name)}
             <div class="bar">
@@ -168,146 +218,135 @@
       </section>
 
       <section>
-        <h3 class="label"><Icon name="video" size={14} /> Vídeo</h3>
+        <h3 class="label"><Icon name="video" size={14} /> Video</h3>
         <label class="row">
-          <span>Ligar vídeo ao conectar</span>
+          <span>Start video on connect</span>
           <input type="checkbox" bind:checked={settings.autoStartVideo} onchange={changed} />
         </label>
-        {#if drone.caps?.video_bitrate}
-          {#if drone.caps.protocol === 'app'}
-            <label class="row">
-              <span>Ajustar a qualidade sozinho <small>baixa a taxa quando o Wi-Fi perde pacotes</small></span>
-              <input type="checkbox" bind:checked={settings.adaptiveVideo} onchange={videoChanged} />
-            </label>
-          {/if}
-          <div class="row">
-            <span>{adaptive ? 'Qualidade máxima' : 'Taxa de vídeo'}</span>
-            <select bind:value={settings.videoLevel} onchange={videoChanged}>
-              {#if !adaptive}<option value={0}>Automática (drone)</option>{/if}
-              {#each [1, 2, 3, 4, 5] as level (level)}<option value={level}>{mbps(level)}</option>{/each}
-            </select>
-          </div>
-        {/if}
+        <label class="row">
+          <span>Adjust quality automatically <small>lowers the bitrate when Wi-Fi drops packets</small></span>
+          <input type="checkbox" bind:checked={settings.adaptiveVideo} onchange={videoChanged} />
+        </label>
+        <div class="row">
+          <span>{adaptive ? 'Max quality' : 'Video bitrate'}</span>
+          <select bind:value={settings.videoLevel} onchange={videoChanged}>
+            {#if !adaptive}<option value={0}>Automatic (drone)</option>{/if}
+            {#each [1, 2, 3, 4, 5] as level (level)}<option value={level}>{mbps(level)}</option>{/each}
+          </select>
+        </div>
         {#if drone.video}
-          <span class="muted">
-            Agora: {drone.video.fps} fps · {(drone.video.kbps / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} Mbps
-            {#if drone.video.loss_pct !== null}· perda {Math.round(drone.video.loss_pct)}%{/if}
-            {#if drone.video.level !== null}· limite {mbps(drone.video.level)}{/if}
+          <span class="muted num">
+            Now: {drone.video.fps} fps · {(drone.video.kbps / 1000).toFixed(1)} Mbps
+            {#if drone.video.loss_pct !== null}· {Math.round(drone.video.loss_pct)}% loss{/if}
+            {#if drone.video.level !== null}· cap {mbps(drone.video.level)}{/if}
           </span>
         {/if}
       </section>
 
       <section>
-        <h3 class="label"><Icon name="scan-eye" size={14} /> IA <span class="tag">Experimental</span></h3>
+        <h3 class="label"><Icon name="scan-eye" size={14} /> AI <span class="tag">Experimental</span></h3>
         <label class="row">
-          <span>Ativar IA <small>reconhece e segue pessoas, carros e outras coisas no vídeo, no próprio aparelho e sem internet</small></span>
+          <span>Enable AI <small>recognizes and follows people, cars and other things in the video, on this device and without internet</small></span>
           <input type="checkbox" checked={settings.aiEnabled} onchange={toggleAi} />
         </label>
         {#if settings.aiEnabled}
           <span class="ai-status" class:ready={ai.status === 'ready'} class:failed={ai.status === 'error'}>{aiStatus}</span>
         {/if}
         <span class="muted">
-          Toque em Seguir (F) e escolha uma caixa cinza, ou arraste em volta de qualquer coisa. Funciona melhor com boa
-          luz e alvos que se movem devagar.
+          Tap Follow (F) and pick a gray box, or drag around anything. Works best in good light with targets that move
+          slowly.
         </span>
         <span class="muted">
-          Gestos (G), de frente para o drone, a uns 2 a 3 m: <b>V</b> tira foto em 3 s; <b>palma aberta</b> guia o
-          drone no ar (suba, desça ou leve a mão para o lado e ele vai junto; volte a mão ao ponto inicial para ele
-          parar); <b>punho fechado</b> para tudo.
+          Gestures (G), facing the drone from about 2–3 m: a <b>V sign</b> takes a photo in 3 s; an <b>open palm</b>
+          guides the drone in the air (raise, lower or move your hand sideways and it follows; bring your hand back to
+          where it started to stop); a <b>fist</b> stops everything.
         </span>
       </section>
 
-      {#if drone.caps?.imu_calibration}
-        <section>
-          <h3 class="label"><Icon name="rotate-3d" size={14} /> Calibração da IMU</h3>
-          <span class="muted">Use se o drone deriva mesmo com boa luz e sem vento, ou depois de uma queda.</span>
-          <ol class="steps">
-            <li>Tire as hélices e deixe o drone ligado sobre uma superfície plana.</li>
-            <li>Toque em <b>Calibrar</b>.</li>
-            <li>
-              Gire o drone pelas 6 posições: normal, de cabeça para baixo, de cada lado e com o nariz para cima e para
-              baixo. Segure parado em cada uma até o contador avançar.
-            </li>
-            <li>No fim, desligue e ligue o drone.</li>
-          </ol>
-          {#if calibration}
-            <div class="calib" class:done={calibration.state === 'done'} class:failed={calibration.state === 'timed_out'}>
-              <div class="progress"><span style="width: {calibration.progress}%"></span></div>
-              <span>
-                {#if calibration.state === 'running'}
-                  Posições: {calibration.steps}/6 · {calibration.progress}%
-                {:else if calibration.state === 'done'}
-                  Pronto. Desligue e ligue o drone para aplicar.
-                {:else}
-                  Não terminou. Desligue e ligue o drone e tente de novo.
-                {/if}
-              </span>
-            </div>
-          {/if}
-          <button class="btn" disabled={calibrating || flying} onclick={calibrate}>
-            <Icon name="rotate-3d" size={16} />
-            {calibrating ? 'Calibrando…' : flying ? 'Pouse para calibrar' : 'Calibrar'}
-          </button>
-        </section>
-      {/if}
+      <section>
+        <h3 class="label"><Icon name="rotate-3d" size={14} /> IMU calibration</h3>
+        <span class="muted">Use it if the drone drifts even in good light without wind, or after a crash.</span>
+        <ol class="steps">
+          <li>Take the propellers off and leave the drone on, on a flat surface.</li>
+          <li>Tap <b>Calibrate</b>.</li>
+          <li>
+            Turn the drone through the 6 positions: level, upside down, on each side, and nose up and nose down. Hold
+            each one still until the counter moves on.
+          </li>
+          <li>When it's done, turn the drone off and on.</li>
+        </ol>
+        {#if calibration}
+          <div class="calib" class:done={calibration.state === 'done'} class:failed={calibration.state === 'timed_out'}>
+            <div class="progress"><span style="width: {calibration.progress}%"></span></div>
+            <span>
+              {#if calibration.state === 'running'}
+                Positions: {calibration.steps}/6 · {calibration.progress}%
+              {:else if calibration.state === 'done'}
+                Done. Turn the drone off and on to apply it.
+              {:else}
+                It didn't finish. Turn the drone off and on and try again.
+              {/if}
+            </span>
+          </div>
+        {/if}
+        <button class="btn" disabled={!online || calibrating || flying} onclick={calibrate}>
+          <Icon name="rotate-3d" size={16} />
+          {!online ? 'Not connected' : calibrating ? 'Calibrating…' : flying ? 'Land to calibrate' : 'Calibrate'}
+        </button>
+      </section>
 
-      {#if drone.caps?.cog_calibration}
-        <section>
-          <h3 class="label">
-            <Icon name="crosshair" size={14} /> Centro de massa <span class="tag">Experimental</span>
-          </h3>
-          <span class="muted">
-            Para o drone que puxa sempre para o mesmo lado ao pairar, mesmo com a IMU calibrada. O comando não é
-            documentado pela fabricante: use num lugar fechado, com espaço e com o dedo na emergência.
-          </span>
-          <ol class="steps">
-            <li>Decole e deixe o drone pairando a menos de 1,5 m, longe de paredes.</li>
-            <li>Solte os sticks e toque em <b>Calibrar centro de massa</b>.</li>
-            <li>
-              Não mexa nos sticks por alguns segundos. Se o drone se mover de um jeito estranho, pouse ou use a
-              emergência.
-            </li>
-          </ol>
-          <button class="btn" disabled={cogBlocker !== null} onclick={() => void calibrateCog()}>
-            <Icon name="crosshair" size={16} />
-            {cogBlocker ?? 'Calibrar centro de massa'}
-          </button>
-        </section>
-      {/if}
+      <section>
+        <h3 class="label">
+          <Icon name="crosshair" size={14} /> Center of gravity <span class="tag">Experimental</span>
+        </h3>
+        <span class="muted">
+          For a drone that always pulls to the same side while hovering, even with the IMU calibrated. The manufacturer
+          doesn't document this command: do it indoors, with room around the drone and a finger on Emergency.
+        </span>
+        <ol class="steps">
+          <li>Take off and let the drone hover below 1.5 m, away from walls.</li>
+          <li>Let go of the sticks and tap <b>Calibrate center of gravity</b>.</li>
+          <li>Don't touch the sticks for a few seconds. If the drone moves oddly, land or use Emergency.</li>
+        </ol>
+        <button class="btn" disabled={cogBlocker !== null} onclick={() => void calibrateCog()}>
+          <Icon name="crosshair" size={16} />
+          {cogBlocker ?? 'Calibrate center of gravity'}
+        </button>
+      </section>
 
       <!-- No Android não há teclado nem controle: só os sticks na tela. -->
       {#if !noGamepad}
         <section>
-          <h3 class="label"><Icon name="keyboard" size={14} /> Atalhos</h3>
+          <h3 class="label"><Icon name="keyboard" size={14} /> Shortcuts</h3>
           {#if !platform.mobile}
             <dl class="keys">
-              <dt>W / S · A / D</dt><dd>Subir/descer · girar</dd>
-              <dt>Setas</dt><dd>Frente/trás · lados</dd>
-              <dt>T (segurar)</dt><dd>Decolar</dd>
-              <dt>L</dt><dd>Pousar</dd>
-              <dt>Espaço</dt><dd>Pairar</dd>
-              <dt>P · R</dt><dd>Foto · gravar vídeo</dd>
+              <dt>W / S · A / D</dt><dd>Up/down · turn</dd>
+              <dt>Arrows</dt><dd>Forward/back · sideways</dd>
+              <dt>T (hold)</dt><dd>Take off</dd>
+              <dt>L</dt><dd>Land</dd>
+              <dt>Space</dt><dd>Hover</dd>
+              <dt>P · R</dt><dd>Photo · record video</dd>
               {#if settings.aiEnabled}
-                <dt>F</dt><dd>Seguir (IA): escolher o alvo, ou parar</dd>
-                <dt>G</dt><dd>Gestos (IA): ligar ou desligar</dd>
+                <dt>F</dt><dd>Follow (AI): pick a target, or stop</dd>
+                <dt>G</dt><dd>Gestures (AI): on or off</dd>
               {/if}
-              <dt>Esc Esc</dt><dd>Emergência</dd>
+              <dt>Esc Esc</dt><dd>Emergency stop</dd>
             </dl>
           {/if}
           <dl class="keys">
-            <dt>Menu (segurar)</dt><dd>Decolar · no ar: pousar</dd>
-            <dt>View + Menu</dt><dd>Emergência</dd>
-            <dt>A · X</dt><dd>Foto · gravar vídeo</dd>
-            <dt>B · Y</dt><dd>Pairar · modo rápido</dd>
-            <dt>LB + D-pad</dt><dd>Flips (duas direções = diagonal)</dd>
-            <dt>RB</dt><dd>Throw & Go · no ar: pouso na palma</dd>
+            <dt>Menu (hold)</dt><dd>Take off · in the air: land</dd>
+            <dt>View + Menu</dt><dd>Emergency stop</dd>
+            <dt>A · X</dt><dd>Photo · record video</dd>
+            <dt>B · Y</dt><dd>Hover · fast mode</dd>
+            <dt>LB + D-pad</dt><dd>Flips (two directions = diagonal)</dd>
+            <dt>RB</dt><dd>Throw & Go · in the air: palm landing</dd>
           </dl>
         </section>
       {/if}
 
       <section class="about">
-        <span class="muted">Tello Pilot {__APP_VERSION__} · GPL-3.0 · ícones Lucide (ISC) · MediaPipe (Apache-2.0)</span>
-        <button class="btn ghost" onclick={() => (resetSettings(), applySafety())}>Restaurar padrões</button>
+        <span class="muted">Tello Pilot {__APP_VERSION__} · GPL-3.0 · Lucide icons (ISC) · MediaPipe (Apache-2.0)</span>
+        <button class="btn ghost" onclick={() => (resetSettings(), applySafety())}>Restore defaults</button>
       </section>
     </div>
   </div>
@@ -330,10 +369,10 @@
     display: flex;
     flex-direction: column;
     width: min(420px, 100%);
-    border-left: 1px solid var(--border);
+    border-left: 1px solid var(--border-strong);
     background: var(--bg-2);
     box-shadow: var(--shadow);
-    animation: slide 0.18s ease-out;
+    animation: slide 0.15s ease-out;
   }
 
   .drawer.compact {
@@ -344,7 +383,7 @@
 
   @keyframes slide {
     from {
-      transform: translateX(30px);
+      transform: translateX(24px);
       opacity: 0;
     }
   }
@@ -359,7 +398,8 @@
 
   h2 {
     margin: 0;
-    font: 700 17px var(--font-display);
+    font-size: 16px;
+    font-weight: 600;
   }
 
   .body {
@@ -388,7 +428,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    font-weight: 600;
+    font-weight: 500;
   }
 
   small {
@@ -402,7 +442,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .slider span {
@@ -411,7 +451,8 @@
   }
 
   .slider b {
-    color: var(--accent);
+    color: var(--text);
+    font-weight: 500;
   }
 
   .slider.disabled {
@@ -438,24 +479,26 @@
 
   .seg {
     display: flex;
-    padding: 3px;
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius-sm);
-    background: var(--surface);
+    overflow: hidden;
   }
 
   .seg button {
     padding: 5px 12px;
     border: 0;
-    border-radius: 6px;
     background: transparent;
     color: var(--text-2);
-    font-weight: 600;
     cursor: pointer;
+  }
+
+  .seg button + button {
+    border-left: 1px solid var(--border-strong);
   }
 
   .seg button.sel {
     background: var(--accent);
-    color: #032027;
+    color: var(--on-accent);
   }
 
   .monitor {
@@ -473,18 +516,18 @@
   }
 
   .tag {
-    padding: 1px 6px;
-    border-radius: 4px;
-    background: var(--surface-3);
+    padding: 0 5px;
+    border: 1px solid var(--border-strong);
+    border-radius: 3px;
     color: var(--warn);
-    font-size: 10px;
-    letter-spacing: 0.04em;
+    font-size: 11px;
+    font-weight: 500;
   }
 
   .ai-status {
     color: var(--text-2);
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .ai-status.ready {
@@ -508,7 +551,7 @@
     flex-direction: column;
     gap: 6px;
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .calib.done {
@@ -520,8 +563,8 @@
   }
 
   .progress {
-    height: 6px;
-    border-radius: 3px;
+    height: 4px;
+    border-radius: 2px;
     background: var(--surface-3);
     overflow: hidden;
   }
@@ -586,7 +629,7 @@
   dt {
     font-family: var(--mono);
     font-size: 12px;
-    color: var(--accent);
+    color: var(--text);
   }
 
   dd {
@@ -596,5 +639,46 @@
 
   .about {
     border-bottom: 0;
+  }
+
+  .address {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 8px;
+    font-weight: 500;
+  }
+
+  .address input {
+    min-width: 0;
+    min-height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--mono);
+    user-select: text;
+  }
+
+  .address input:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+
+  .address input.invalid {
+    border-color: var(--danger);
+  }
+
+  .link {
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font-size: 13px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
   }
 </style>

@@ -16,7 +16,7 @@ export function groundSpeed(x: number | null, y: number | null): string {
 export const VIDEO_MBPS = [0, 1, 1.5, 2, 3, 4];
 
 export function mbps(level: number): string {
-  return `${VIDEO_MBPS[level]?.toLocaleString('pt-BR') ?? '?'} Mbps`;
+  return `${VIDEO_MBPS[level] ?? '?'} Mbps`;
 }
 
 export function duration(s: number | null | undefined): string {
@@ -35,15 +35,4 @@ export function errorText(e: unknown): string {
   if (typeof e === 'string') return e;
   if (e instanceof Error) return e.message;
   return String(e);
-}
-
-const MODEL_NAMES: Record<string, string> = {
-  tello: 'Tello',
-  tello_edu: 'Tello EDU',
-  robo_master_tt: 'RoboMaster TT',
-  unknown: 'Tello',
-};
-
-export function modelName(model: string): string {
-  return MODEL_NAMES[model] ?? model;
 }

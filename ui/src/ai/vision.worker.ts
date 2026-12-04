@@ -30,7 +30,7 @@ const ownFetch = scope.fetch.bind(scope);
 scope.fetch = (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input), scope.location.href);
   if (/^(https?|wss?):$/.test(url.protocol) && url.origin !== scope.location.origin) {
-    return Promise.reject(new TypeError(`acesso à rede bloqueado: ${url.origin}`));
+    return Promise.reject(new TypeError(`network access blocked: ${url.origin}`));
   }
   return ownFetch(input, init);
 };
@@ -142,7 +142,7 @@ async function init(): Promise<void> {
     detector = await create('GPU');
     delegate = 'GPU';
   } catch (e) {
-    console.warn('IA: GPU indisponível, usando a CPU', e);
+    console.warn('AI: GPU unavailable, using the CPU', e);
     detector = await create('CPU');
     delegate = 'CPU';
   }
@@ -258,7 +258,7 @@ function errorText(e: unknown): string {
 
 /** A GPU falhou ou é lenta demais: refaz o detector na CPU. */
 async function switchToCpu(reason: string): Promise<void> {
-  console.warn(`IA: usando a CPU (${reason})`);
+  console.warn(`AI: using the CPU (${reason})`);
   // Já vale para um reconhecedor que esteja carregando agora.
   delegate = 'CPU';
   const old = detector;
@@ -303,7 +303,7 @@ scope.onmessage = async ({ data: msg }) => {
     msg.bitmap.close();
     if (delegate === 'CPU' || !detector) return scope.postMessage({ type: 'error', message: errorText(e) });
     try {
-      await switchToCpu(`falha na GPU: ${errorText(e)}`);
+      await switchToCpu(`GPU failed: ${errorText(e)}`);
       scope.postMessage({ type: 'ready', delegate });
     } catch (err) {
       scope.postMessage({ type: 'error', message: errorText(err) });
@@ -316,7 +316,7 @@ scope.onmessage = async ({ data: msg }) => {
     const typical = median(gpuTimes.slice(1));
     if (gpuTimes.length > GPU_PROBE && typical > SLOW_GPU_MS) {
       try {
-        await switchToCpu(`GPU lenta: ${Math.round(typical)} ms por detecção`);
+        await switchToCpu(`slow GPU: ${Math.round(typical)} ms per detection`);
         scope.postMessage({ type: 'ready', delegate });
       } catch (e) {
         return scope.postMessage({ type: 'error', message: errorText(e) });

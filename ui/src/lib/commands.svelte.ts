@@ -39,19 +39,19 @@ export function endTakeoffHold(): void {
 }
 
 export function land(): void {
-  stopAutopilot('Pousando', 'info');
+  stopAutopilot('Landing', 'info');
   interruptGestures();
   void run({ type: 'land' });
 }
 
 export function hover(): void {
-  stopAutopilot('Pairar', 'info');
+  stopAutopilot('Hover', 'info');
   interruptGestures();
   void run({ type: 'stop' }, null);
 }
 
 export function emergency(): void {
-  stopAutopilot('Emergência');
+  stopAutopilot('Emergency stop');
   interruptGestures();
   droneEmergency();
 }
@@ -61,71 +61,48 @@ export interface FlipCheck {
   reason?: string;
 }
 
-export function canFlip(dir?: FlipDir): FlipCheck {
-  const caps = drone.caps;
-  if (!caps?.flips) return { ok: false, reason: 'Flips indisponíveis' };
-  if (dir && dir.includes('_') && !caps.flips_diagonal) return { ok: false, reason: 'Flips diagonais só no modo App' };
-  if (!isFlying()) return { ok: false, reason: 'Decole antes de fazer flips' };
+export function canFlip(): FlipCheck {
+  if (drone.conn !== 'connected') return { ok: false, reason: 'Not connected' };
+  if (!isFlying()) return { ok: false, reason: 'Take off before flipping' };
   const bat = drone.telemetry?.battery ?? 0;
-  if (bat < MIN_FLIP_BATTERY) return { ok: false, reason: `Flips exigem bateria ≥ ${MIN_FLIP_BATTERY}%` };
+  if (bat < MIN_FLIP_BATTERY) return { ok: false, reason: `Flips need at least ${MIN_FLIP_BATTERY}% battery` };
   return { ok: true };
 }
 
 export function flip(dir: FlipDir): void {
-  const check = canFlip(dir);
+  const check = canFlip();
   if (!check.ok) {
-    toast('warn', 'Flip indisponível', check.reason);
+    toast('warn', 'Flip unavailable', check.reason);
     return;
   }
   void run({ type: 'flip', dir });
 }
 
 export function throwAndGo(): void {
-  if (!drone.caps?.throw_and_go) return void toast('warn', 'Throw & Go só no modo App');
-  if (isFlying()) return;
-  toast('info', 'Throw & Go', 'Lance o drone para frente nos próximos 5 segundos.');
+  if (drone.conn !== 'connected' || isFlying()) return;
+  toast('info', 'Throw & Go', 'Toss the drone forward within the next 5 seconds.');
   void run({ type: 'throw_and_go' });
 }
 
 export function palmLand(): void {
-  if (!drone.caps?.palm_land) return void toast('warn', 'Pouso na palma só no modo App');
   if (!isFlying()) return;
-  toast('info', 'Pouso na palma', 'Coloque a mão aberta embaixo do drone.');
+  toast('info', 'Palm landing', 'Hold your open hand under the drone.');
   void run({ type: 'palm_land' });
 }
 
 let fastMode = false;
 
 export function toggleFastMode(): void {
-  if (!drone.caps?.fast_mode) return void toast('warn', 'Modo rápido só no modo App');
+  if (drone.conn !== 'connected') return;
   fastMode = !fastMode;
   void run({ type: 'set_fast_mode', on: fastMode }, null).then((ok) => {
-    if (ok) toast('info', fastMode ? 'Modo rápido ligado' : 'Modo rápido desligado');
+    if (ok) toast('info', fastMode ? 'Fast mode on' : 'Fast mode off');
     else fastMode = !fastMode;
   });
 }
 
 export function toggleVideo(): void {
   void (drone.videoOn ? stopVideo() : startVideo());
-}
-
-type SnapshotProvider = () => Promise<Uint8Array>;
-let snapshotProvider: SnapshotProvider | null = null;
-
-export function setSnapshotProvider(p: SnapshotProvider | null): void {
-  snapshotProvider = p;
-}
-
-/** Captura o frame atual do vídeo (PNG). */
-export async function snapshot(): Promise<void> {
-  const backend = backendRef();
-  if (!backend || !snapshotProvider || !drone.videoOn) return void toast('warn', 'Ligue o vídeo para capturar');
-  try {
-    const path = await backend.saveSnapshot(await snapshotProvider(), stamp());
-    toast('ok', 'Captura salva', path);
-  } catch (e) {
-    toast('error', 'Captura falhou', errorText(e));
-  }
 }
 
 /** Liga/desliga a gravação do vídeo em MP4 (liga o vídeo se preciso). */
@@ -136,7 +113,7 @@ export async function toggleRecording(): Promise<void> {
     if (drone.recording) {
       const r = await backend.stopRecording();
       drone.recording = null;
-      toast('ok', `Vídeo salvo (${r.seconds.toFixed(0)} s)`, r.path);
+      toast('ok', `Video saved (${r.seconds.toFixed(0)} s)`, r.path);
     } else {
       if (!drone.videoOn) await startVideo();
       const path = await backend.startRecording(stamp());
@@ -144,12 +121,11 @@ export async function toggleRecording(): Promise<void> {
     }
   } catch (e) {
     drone.recording = null;
-    toast('error', 'Gravação falhou', errorText(e));
+    toast('error', 'Recording failed', errorText(e));
   }
 }
 
-/** Foto: em alta resolução no modo App, captura do vídeo no SDK. */
+/** Foto de 5 MP tirada pela câmera do drone (chega pelo protocolo e é salva no aparelho). */
 export function photo(): void {
-  if (drone.caps?.hi_res_photo) void run({ type: 'take_photo' });
-  else void snapshot();
+  void run({ type: 'take_photo' });
 }
