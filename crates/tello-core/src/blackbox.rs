@@ -18,8 +18,6 @@ pub enum Dir {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Channel {
-    Cmd,
-    State,
     Video,
     App,
     Core,

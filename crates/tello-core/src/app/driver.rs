@@ -20,8 +20,7 @@ use crate::util::{now_utc, utc_stamp};
 use crate::video::NalAssembler;
 use crate::video_link::{loss_pct, BitrateGovernor, FrameGap, LEVEL_MBPS};
 use crate::{
-    Action, Calibration, CalibrationState, Capabilities, Config, DroneEvent, Error, Model, Protocol, Sticks,
-    VideoPolicy, VideoStats, WarningCode,
+    Action, Calibration, CalibrationState, Config, DroneEvent, Error, Sticks, VideoPolicy, VideoStats, WarningCode,
 };
 
 /// Sticks a 50 Hz, como o app oficial.
@@ -34,10 +33,10 @@ const KEYFRAME_RETRY: Duration = Duration::from_millis(250);
 const CALIBRATION_POLL: Duration = Duration::from_millis(200);
 const CALIBRATION_TIMEOUT: Duration = Duration::from_secs(180);
 
-const NO_STATE_HINT: &str = "O drone aceitou a conexão, mas a telemetria não chega. \
-     Verifique o Firewall do Windows para redes públicas.";
-const NO_VIDEO_HINT: &str = "O vídeo foi pedido, mas nada chegou na porta de vídeo. \
-     Verifique o Firewall do Windows para redes públicas.";
+const NO_STATE_HINT: &str = "The drone accepted the connection, but no telemetry is arriving. \
+     Check the Windows Firewall rules for public networks.";
+const NO_VIDEO_HINT: &str = "Video was requested, but nothing arrived on the video port. \
+     Check the Windows Firewall rules for public networks.";
 
 pub(crate) struct AppDriver {
     inner: Arc<Inner>,
@@ -61,7 +60,7 @@ struct Inner {
     acks: Mutex<Receiver<(u16, Vec<u8>)>>,
     ack_tx: SyncSender<(u16, Vec<u8>)>,
     handshake_tx: Mutex<Option<Sender<()>>>,
-    caps: Mutex<Capabilities>,
+    firmware: Mutex<Option<String>>,
     download: Mutex<Option<Download>>,
     video_watch: Mutex<(Option<Instant>, Option<Instant>, bool)>,
     calibration: Mutex<Option<CalibrationRun>>,
@@ -75,31 +74,10 @@ struct CalibrationRun {
     last: Option<(u8, u8)>,
 }
 
-fn app_capabilities() -> Capabilities {
-    Capabilities {
-        protocol: Protocol::App,
-        model: Model::Tello,
-        flips: true,
-        flips_diagonal: true,
-        throw_and_go: true,
-        palm_land: true,
-        bounce: true,
-        smart_video: true,
-        hi_res_photo: true,
-        fast_mode: true,
-        max_height: true,
-        video_bitrate: true,
-        stop: true,
-        imu_calibration: true,
-        cog_calibration: true,
-        ..Default::default()
-    }
-}
-
 pub(crate) fn connect(cfg: &Config, shared: Arc<Shared>) -> Result<AppDriver, Error> {
-    let sock = bind_udp(cfg.local_command_port, "comandos")?;
+    let sock = bind_udp(cfg.local_command_port, "commands")?;
     set_poll_timeout(&sock)?;
-    let video_sock = bind_udp(cfg.app_video_port, "vídeo")?;
+    let video_sock = bind_udp(cfg.video_port, "video")?;
     set_poll_timeout(&video_sock)?;
     let video_port = video_sock.local_addr()?.port();
 
@@ -120,7 +98,7 @@ pub(crate) fn connect(cfg: &Config, shared: Arc<Shared>) -> Result<AppDriver, Er
         acks: Mutex::new(ack_rx),
         ack_tx,
         handshake_tx: Mutex::new(None),
-        caps: Mutex::new(app_capabilities()),
+        firmware: Mutex::new(None),
         download: Mutex::new(None),
         video_watch: Mutex::new((None, None, false)),
         calibration: Mutex::new(None),
@@ -151,14 +129,14 @@ pub(crate) fn connect(cfg: &Config, shared: Arc<Shared>) -> Result<AppDriver, Er
 
 impl AppDriver {
     fn spawn(&self, name: &str, f: impl FnOnce() + Send + 'static) {
-        let handle = thread::Builder::new().name(name.into()).spawn(f).expect("falha ao criar thread");
+        let handle = thread::Builder::new().name(name.into()).spawn(f).expect("failed to spawn thread");
         self.threads.lock().unwrap().push(handle);
     }
 }
 
 impl Driver for AppDriver {
-    fn caps(&self) -> Capabilities {
-        self.inner.caps.lock().unwrap().clone()
+    fn firmware(&self) -> Option<String> {
+        self.inner.firmware.lock().unwrap().clone()
     }
 
     fn action(&self, action: &Action) -> Result<String, Error> {
@@ -196,14 +174,14 @@ impl Inner {
             if !self.running() {
                 return Err(Error::NotConnected);
             }
-            self.send_bytes(&req, format!("conn_req (vídeo na porta {})", self.video_port));
+            self.send_bytes(&req, format!("conn_req (video on port {})", self.video_port));
             if rx.recv_timeout(Duration::from_millis(1500)).is_ok() {
                 return Ok(());
             }
         }
         Err(Error::Timeout(
-            "o drone não respondeu ao conn_req. Confira se o computador está no Wi-Fi TELLO-XXXXXX, \
-             se o drone está ligado e se o app oficial está fechado."
+            "the drone did not answer conn_req. Check that this device is on the TELLO-XXXXXX Wi-Fi, \
+             that the drone is on and that the official app is closed."
                 .into(),
         ))
     }
@@ -215,7 +193,7 @@ impl Inner {
     fn send_bytes(&self, bytes: &[u8], label: String) {
         match self.sock.send_to(bytes, self.drone) {
             Ok(_) => self.shared.blackbox.record(Dir::Tx, Channel::App, label, Some(bytes)),
-            Err(e) => self.shared.blackbox.info(Channel::App, format!("falha ao enviar {label}: {e}")),
+            Err(e) => self.shared.blackbox.info(Channel::App, format!("failed to send {label}: {e}")),
         }
     }
 
@@ -262,10 +240,10 @@ impl Inner {
                 check_cog_calibration(&t, self.shared.is_flying(), self.shared.effective_sticks(), &active)?;
                 self.shared.blackbox.info(
                     Channel::App,
-                    format!("centro de massa (experimental): calibrando a {} cm", t.height_cm.unwrap_or_default()),
+                    format!("center of gravity (experimental): calibrating at {} cm", t.height_cm.unwrap_or_default()),
                 );
                 let result = self.send_and_wait(p);
-                self.shared.blackbox.info(Channel::App, format!("centro de massa (experimental): {result:?}"));
+                self.shared.blackbox.info(Channel::App, format!("center of gravity (experimental): {result:?}"));
                 result
             }
             AppCommand::Send(p) => {
@@ -294,13 +272,13 @@ impl Inner {
                 Ok((c, payload)) if c == cmd => {
                     return match payload.first() {
                         None | Some(0) => Ok("ok".into()),
-                        Some(code) => Err(Error::Refused(format!("{} recusado (código 0x{code:02x})", id::name(cmd)))),
+                        Some(code) => Err(Error::Refused(format!("{} refused (code 0x{code:02x})", id::name(cmd)))),
                     };
                 }
                 Ok(_) => continue,
                 Err(RecvTimeoutError::Timeout) => {
-                    self.shared.blackbox.info(Channel::App, format!("{} sem confirmação", id::name(cmd)));
-                    return Ok("enviado".into());
+                    self.shared.blackbox.info(Channel::App, format!("{} not acknowledged", id::name(cmd)));
+                    return Ok("sent".into());
                 }
                 Err(RecvTimeoutError::Disconnected) => return Err(Error::NotConnected),
             }
@@ -315,7 +293,7 @@ impl Inner {
                 Ok(_) => {}
                 Err(e) if is_timeout(&e) => {}
                 Err(e) => {
-                    self.shared.blackbox.info(Channel::App, format!("erro no recv: {e}"));
+                    self.shared.blackbox.info(Channel::App, format!("recv error: {e}"));
                     thread::sleep(Duration::from_millis(100));
                 }
             }
@@ -335,9 +313,9 @@ impl Inner {
             Err(e) => {
                 let text = String::from_utf8_lossy(data);
                 let label = if text.chars().all(|c| !c.is_control()) {
-                    format!("texto: {text}")
+                    format!("text: {text}")
                 } else {
-                    format!("pacote inválido ({e:?})")
+                    format!("invalid packet ({e:?})")
                 };
                 self.shared.blackbox.record(Dir::Rx, Channel::App, label, Some(data));
                 return;
@@ -353,7 +331,7 @@ impl Inner {
                     self.shared.set_flying(fd.em_sky);
                     self.shared.update_telemetry(|t| fd.apply(t));
                 }
-                None => self.shared.blackbox.info(Channel::App, "flight data curto demais"),
+                None => self.shared.blackbox.info(Channel::App, "flight data too short"),
             },
             id::WIFI => {
                 if let Some((strength, interference)) = parse_wifi(&p.payload) {
@@ -385,18 +363,18 @@ impl Inner {
             id::TIME => self.send_time(),
             id::VERSION => {
                 if let Some(v) = parse_version(&p.payload) {
-                    self.caps.lock().unwrap().firmware = Some(v);
+                    *self.firmware.lock().unwrap() = Some(v);
                 }
             }
             id::ALT_LIMIT => {
                 if let Some(m) = parse_alt_limit(&p.payload) {
-                    self.shared.blackbox.info(Channel::App, format!("limite de altura do drone: {m} m"));
+                    self.shared.blackbox.info(Channel::App, format!("drone height limit: {m} m"));
                 }
             }
             id::CALIBRATION_STATUS => self.calibration_status(&p.payload),
             id::CALIBRATE => {
                 // Comando experimental: tudo o que o drone mandar fica registrado.
-                let msg = format!("centro de massa (experimental): o drone mandou [{}]", to_hex(&p.payload));
+                let msg = format!("center of gravity (experimental): the drone sent [{}]", to_hex(&p.payload));
                 self.shared.blackbox.info(Channel::App, msg);
                 let _ = self.ack_tx.try_send((p.cmd, p.payload));
             }
@@ -410,11 +388,11 @@ impl Inner {
 
     fn start_calibration(&self) -> Result<String, Error> {
         if self.shared.is_flying() {
-            return Err(Error::Refused("pouse o drone antes de calibrar a IMU".into()));
+            return Err(Error::Refused("land the drone before calibrating the IMU".into()));
         }
         let now = Instant::now();
         *self.calibration.lock().unwrap() = Some(CalibrationRun { started: now, last_poll: now, last: None });
-        self.shared.blackbox.info(Channel::App, "calibração da IMU iniciada");
+        self.shared.blackbox.info(Channel::App, "IMU calibration started");
         self.send(Packet::new(kind::GET, id::CALIBRATION_START, vec![]));
         self.shared.emit(DroneEvent::Calibration(Calibration {
             steps: 0,
@@ -439,7 +417,7 @@ impl Inner {
             }));
             self.shared.warn(
                 WarningCode::Other,
-                "A calibração da IMU não terminou em 3 minutos. Desligue e ligue o drone e tente de novo.",
+                "The IMU calibration did not finish within 3 minutes. Turn the drone off and on, then try again.",
             );
         } else if run.last_poll.elapsed() >= CALIBRATION_POLL {
             run.last_poll = Instant::now();
@@ -464,7 +442,7 @@ impl Inner {
         };
         drop(slot);
         if state == CalibrationState::Done {
-            self.shared.blackbox.info(Channel::App, "calibração da IMU concluída");
+            self.shared.blackbox.info(Channel::App, "IMU calibration finished");
         }
         self.shared.emit(DroneEvent::Calibration(Calibration { steps, progress, state }));
     }
@@ -483,10 +461,12 @@ impl Inner {
     fn start_download(&self, payload: &[u8]) {
         match photo::parse_announce(payload) {
             Some(a) if a.size > 0 => {
-                self.shared.blackbox.info(Channel::App, format!("recebendo foto {} ({} KB)", a.file_id, a.size / 1024));
+                self.shared
+                    .blackbox
+                    .info(Channel::App, format!("receiving photo {} ({} KB)", a.file_id, a.size / 1024));
                 *self.download.lock().unwrap() = Some(Download::new(a));
             }
-            _ => self.shared.blackbox.info(Channel::App, "anúncio de arquivo sem dados"),
+            _ => self.shared.blackbox.info(Channel::App, "file announcement without data"),
         }
     }
 
@@ -510,15 +490,15 @@ impl Inner {
 
     fn save_photo(&self, jpeg: Vec<u8>) {
         let dir = self.photo_dir.clone().unwrap_or_else(std::env::temp_dir);
-        let path = dir.join(format!("tello-foto-{}.jpg", utc_stamp()));
+        let path = dir.join(format!("tello-photo-{}.jpg", utc_stamp()));
         let result = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, &jpeg));
         match result {
             Ok(()) => {
                 let path = path.display().to_string();
-                self.shared.blackbox.info(Channel::App, format!("foto salva em {path}"));
+                self.shared.blackbox.info(Channel::App, format!("photo saved to {path}"));
                 self.shared.emit(DroneEvent::PhotoSaved { path });
             }
-            Err(e) => self.shared.warn(WarningCode::Other, format!("Não foi possível salvar a foto: {e}")),
+            Err(e) => self.shared.warn(WarningCode::Other, format!("Could not save the photo: {e}")),
         }
     }
 
@@ -585,7 +565,7 @@ impl Inner {
                 Dir::Rx,
                 Channel::Video,
                 format!(
-                    "{} pacotes ({} perdidos), {} KB, {} frames, último cabeçalho {}",
+                    "{} packets ({} lost), {} KB, {} frames, last header {}",
                     w.packets,
                     w.lost,
                     w.bytes / 1024,
@@ -603,7 +583,7 @@ impl Inner {
             let from = rate.level.map_or(0.0, |l| LEVEL_MBPS[l as usize]);
             self.shared.blackbox.info(
                 Channel::Video,
-                format!("taxa do vídeo: {from} → {} Mbps (perda {loss:.0}%)", LEVEL_MBPS[level as usize]),
+                format!("video bitrate: {from} → {} Mbps (loss {loss:.0}%)", LEVEL_MBPS[level as usize]),
             );
             rate.level = Some(level);
             self.set_video_rate(level);
@@ -643,7 +623,7 @@ impl Inner {
             // Sticks vão com sequência 0, como no app oficial.
             let bytes = Packet::new(kind::DATA2, id::STICK, payload.to_vec()).encode();
             if let Err(e) = self.sock.send_to(&bytes, self.drone) {
-                self.shared.blackbox.info(Channel::App, format!("falha nos sticks: {e}"));
+                self.shared.blackbox.info(Channel::App, format!("stick send failed: {e}"));
             }
             let summary = format!(
                 "stick r{:.2} p{:.2} t{:.2} y{:.2}{}",
@@ -651,7 +631,7 @@ impl Inner {
                 sticks.pitch,
                 sticks.throttle,
                 sticks.yaw,
-                if fast { " rápido" } else { "" }
+                if fast { " fast" } else { "" }
             );
             if summary != last_logged || last_log.elapsed() >= Duration::from_secs(1) {
                 self.shared.blackbox.record(Dir::Tx, Channel::App, summary.clone(), Some(&bytes));

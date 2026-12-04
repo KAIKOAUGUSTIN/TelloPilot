@@ -1,12 +1,13 @@
 //! Núcleo do cliente Tello.
 //!
-//! Implementa do zero os dois protocolos do drone:
-//! - [`Protocol::Sdk`]: o SDK oficial em texto (UDP 8889/8890/11111);
-//! - [`Protocol::App`]: o protocolo binário usado pelo app oficial.
+//! Implementa do zero o protocolo binário usado pelo app oficial do drone
+//! (UDP 8889, vídeo na porta anunciada no handshake).
 //!
-//! O ponto de entrada é [`Drone::connect`], que devolve um handle para enviar
-//! ações e sticks; tudo que chega do drone (telemetria, vídeo, avisos) é
-//! entregue pelo [`EventSink`].
+//! Há dois pontos de entrada: [`Drone::start`] começa uma sessão que procura o
+//! drone em segundo plano e (re)conecta sozinha; [`Drone::connect`] bloqueia até
+//! o handshake terminar. Os dois devolvem um handle para enviar ações e sticks;
+//! tudo que chega do drone (telemetria, vídeo, avisos) é entregue pelo
+//! [`EventSink`].
 
 pub mod app;
 pub mod blackbox;
@@ -19,7 +20,6 @@ pub mod model;
 pub mod mp4;
 pub mod net;
 pub mod report;
-pub mod sdk;
 pub mod util;
 pub mod video;
 pub mod video_link;

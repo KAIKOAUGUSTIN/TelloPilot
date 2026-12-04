@@ -224,7 +224,7 @@ impl SpsInfo {
             77 => "Main",
             88 => "Extended",
             100 => "High",
-            _ => "outro",
+            _ => "other",
         }
     }
 }

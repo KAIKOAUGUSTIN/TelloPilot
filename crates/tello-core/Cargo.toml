@@ -1,6 +1,6 @@
 [package]
 name = "tello-core"
-description = "Protocolos do Tello (SDK oficial e protocolo do app) implementados do zero"
+description = "The Tello app protocol, implemented from scratch"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

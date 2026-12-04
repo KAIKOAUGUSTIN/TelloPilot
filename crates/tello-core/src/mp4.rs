@@ -117,7 +117,7 @@ impl Mp4Writer {
         if self.samples.is_empty() {
             drop(self.out);
             let _ = std::fs::remove_file(&self.path);
-            return Err(io::Error::other("nenhum frame gravado"));
+            return Err(io::Error::other("no frames recorded"));
         }
         // O último frame dura o mesmo que a média dos anteriores.
         if self.samples.len() > 1 {

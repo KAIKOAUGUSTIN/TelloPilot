@@ -6,26 +6,24 @@ pub enum Error {
     Io(io::Error),
     /// O drone não respondeu dentro do prazo.
     Timeout(String),
-    /// O drone respondeu, mas recusou o comando (`error ...`).
+    /// O drone respondeu, mas recusou o comando.
     Refused(String),
-    /// O recurso não existe no protocolo ou modelo atual.
-    NotSupported(&'static str),
+    /// A sessão foi encerrada.
     NotConnected,
-    /// O link caiu e o app está refazendo a conexão.
-    Reconnecting,
+    /// Sem link com o drone agora; a sessão continua tentando conectar.
+    NoLink,
     Protocol(String),
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Io(e) => write!(f, "erro de rede: {e}"),
-            Error::Timeout(what) => write!(f, "sem resposta do drone: {what}"),
-            Error::Refused(msg) => write!(f, "o drone recusou o comando: {msg}"),
-            Error::NotSupported(what) => write!(f, "não suportado neste modo/modelo: {what}"),
-            Error::NotConnected => write!(f, "não conectado"),
-            Error::Reconnecting => write!(f, "reconectando ao drone, tente de novo em instantes"),
-            Error::Protocol(msg) => write!(f, "erro de protocolo: {msg}"),
+            Error::Io(e) => write!(f, "network error: {e}"),
+            Error::Timeout(what) => write!(f, "no answer from the drone: {what}"),
+            Error::Refused(msg) => write!(f, "the drone refused the command: {msg}"),
+            Error::NotConnected => write!(f, "not connected"),
+            Error::NoLink => write!(f, "the drone is not connected right now; try again once it reconnects"),
+            Error::Protocol(msg) => write!(f, "protocol error: {msg}"),
         }
     }
 }

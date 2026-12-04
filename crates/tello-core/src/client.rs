@@ -5,107 +5,99 @@ use std::time::{Duration, Instant};
 
 use crate::blackbox::{Blackbox, Channel};
 use crate::control::Shared;
+use crate::net::check_network;
 use crate::report::ReportOptions;
-use crate::{
-    app, sdk, Action, Capabilities, Config, DroneEvent, Error, EventSink, Protocol, Safety, Sticks, Telemetry,
-    VideoPolicy,
-};
+use crate::{app, Action, Config, DroneEvent, Error, EventSink, Safety, Sticks, Telemetry, VideoPolicy};
 
 /// Sem telemetria por este tempo, o driver é refeito do zero (sockets novos:
 /// no celular, os antigos ficam presos à rede Wi-Fi que caiu).
 const RELINK_AFTER: Duration = Duration::from_secs(5);
-/// Intervalo entre as tentativas de reconexão.
+/// Intervalo entre as tentativas de conexão no Wi-Fi do drone.
 const RETRY_EVERY: Duration = Duration::from_secs(2);
+/// Fora do Wi-Fi do drone, a rede é conferida neste intervalo.
+const NETWORK_POLL: Duration = Duration::from_secs(1);
 const WATCH_TICK: Duration = Duration::from_millis(200);
 
-/// Interface comum aos drivers de cada protocolo.
+/// Interface do driver do protocolo.
 pub(crate) trait Driver: Send + Sync {
-    fn caps(&self) -> Capabilities;
+    fn firmware(&self) -> Option<String>;
     fn action(&self, action: &Action) -> Result<String, Error>;
     /// Encerra as threads e os sockets deste driver (a sessão continua).
     fn shutdown(&self);
 }
 
-/// Conexão ativa com um drone.
+/// Sessão com um drone: conectada, ou procurando por ele.
 pub struct Drone {
     session: Arc<Session>,
-    relink: Mutex<Option<JoinHandle<()>>>,
+    worker: Mutex<Option<JoinHandle<()>>>,
 }
 
 /// Estado que sobrevive às reconexões; o driver é trocado a cada uma.
 struct Session {
     shared: Arc<Shared>,
     config: Config,
-    protocol: Protocol,
-    /// `None` enquanto a conexão está sendo refeita.
+    /// `None` enquanto não há link (procurando ou refazendo a conexão).
     driver: RwLock<Option<Arc<dyn Driver>>>,
-    /// Últimas conhecidas, para quando não há driver.
-    caps: Mutex<Capabilities>,
+    /// Última versão conhecida, para quando não há driver.
+    firmware: Mutex<Option<String>>,
 }
 
-fn open(config: &Config, protocol: Protocol, shared: &Arc<Shared>) -> Result<Arc<dyn Driver>, Error> {
-    Ok(match protocol {
-        Protocol::Sdk => Arc::new(sdk::driver::connect(config, shared.clone())?),
-        Protocol::App => Arc::new(app::driver::connect(config, shared.clone())?),
-    })
+fn open(config: &Config, shared: &Arc<Shared>) -> Result<Arc<dyn Driver>, Error> {
+    Ok(Arc::new(app::driver::connect(config, shared.clone())?))
 }
 
 impl Drone {
-    /// Conecta e bloqueia até o handshake terminar (alguns segundos no máximo).
-    pub fn connect(config: Config, protocol: Protocol, sink: EventSink) -> Result<Drone, Error> {
-        Self::connect_with_blackbox(config, protocol, sink, Arc::new(Blackbox::new(100_000)))
+    /// Começa a sessão sem bloquear. Em segundo plano, espera o aparelho entrar
+    /// no Wi-Fi do drone, conecta e, se o link cair, conecta de novo. O
+    /// andamento chega como [`DroneEvent::Searching`] e [`DroneEvent::Connected`].
+    pub fn start(config: Config, sink: EventSink) -> Drone {
+        Self::start_with_blackbox(config, sink, Arc::new(Blackbox::new(100_000)))
     }
 
-    /// Como [`Drone::connect`], usando uma caixa-preta existente (que sobrevive entre conexões).
-    pub fn connect_with_blackbox(
-        config: Config,
-        protocol: Protocol,
-        sink: EventSink,
-        blackbox: Arc<Blackbox>,
-    ) -> Result<Drone, Error> {
-        blackbox.info(Channel::Core, format!("conectando em {} (modo {protocol:?})", config.drone_ip));
-        let shared = Arc::new(Shared::new(sink, blackbox, config.safety.clone()));
-        shared.set_video_policy(config.video);
-        shared.set_report_options(ReportOptions {
-            dir: config.report_dir.clone(),
-            utc_offset_min: config.utc_offset_min,
+    /// Como [`Drone::start`], usando uma caixa-preta existente (que sobrevive entre sessões).
+    pub fn start_with_blackbox(config: Config, sink: EventSink, blackbox: Arc<Blackbox>) -> Drone {
+        let session = Session::new(config, sink, blackbox);
+        session.shared.blackbox.info(Channel::Core, format!("looking for the drone at {}", session.config.drone_ip));
+        let worker = session.spawn(|s| {
+            if s.search(true) && s.config.auto_reconnect {
+                s.watch();
+            }
         });
-        let driver = open(&config, protocol, &shared)?;
-        let caps = driver.caps();
-        shared.blackbox.info(Channel::Core, format!("conectado: {caps:?}"));
-        shared.emit(DroneEvent::Connected { caps: caps.clone() });
-        let session =
-            Arc::new(Session { shared, config, protocol, driver: RwLock::new(Some(driver)), caps: Mutex::new(caps) });
-        let relink = session.config.auto_reconnect.then(|| {
-            let session = session.clone();
-            thread::Builder::new()
-                .name("tello-relink".into())
-                .spawn(move || session.watch())
-                .expect("falha ao criar thread")
-        });
-        Ok(Drone { session, relink: Mutex::new(relink) })
+        Drone { session, worker: Mutex::new(Some(worker)) }
+    }
+
+    /// Conecta e bloqueia até o handshake terminar (alguns segundos no máximo).
+    /// Com `auto_reconnect`, a conexão é refeita sozinha se o link cair.
+    pub fn connect(config: Config, sink: EventSink) -> Result<Drone, Error> {
+        Self::connect_with_blackbox(config, sink, Arc::new(Blackbox::new(100_000)))
+    }
+
+    /// Como [`Drone::connect`], usando uma caixa-preta existente.
+    pub fn connect_with_blackbox(config: Config, sink: EventSink, blackbox: Arc<Blackbox>) -> Result<Drone, Error> {
+        let session = Session::new(config, sink, blackbox);
+        session.shared.blackbox.info(Channel::Core, format!("connecting to {}", session.config.drone_ip));
+        let driver = open(&session.config, &session.shared)?;
+        session.install(driver, true);
+        let worker = session.config.auto_reconnect.then(|| session.spawn(|s| s.watch()));
+        Ok(Drone { session, worker: Mutex::new(worker) })
     }
 
     fn shared(&self) -> &Shared {
         &self.session.shared
     }
 
-    /// As do driver ativo; durante a reconexão, as últimas conhecidas.
-    pub fn caps(&self) -> Capabilities {
-        let mut last = self.session.caps.lock().unwrap();
-        if let Some(driver) = self.session.driver() {
-            *last = driver.caps();
+    /// Versão do firmware, quando o drone já informou.
+    pub fn firmware(&self) -> Option<String> {
+        let mut last = self.session.firmware.lock().unwrap();
+        if let Some(fw) = self.session.driver().and_then(|d| d.firmware()) {
+            *last = Some(fw);
         }
         last.clone()
     }
 
-    pub fn protocol(&self) -> Protocol {
-        self.session.protocol
-    }
-
-    /// A conexão caiu e está sendo refeita.
-    pub fn is_reconnecting(&self) -> bool {
-        self.shared().running() && self.session.driver().is_none()
+    /// Há link com o drone agora.
+    pub fn is_connected(&self) -> bool {
+        self.shared().running() && self.session.driver().is_some()
     }
 
     /// Executa uma ação. Bloqueia até o drone responder (manobras podem levar segundos).
@@ -113,7 +105,7 @@ impl Drone {
         if !self.shared().running() {
             return Err(Error::NotConnected);
         }
-        let driver = self.session.driver().ok_or(Error::Reconnecting)?;
+        let driver = self.session.driver().ok_or(Error::NoLink)?;
         let result = driver.action(action);
         if result.is_ok() {
             match action {
@@ -136,7 +128,7 @@ impl Drone {
     }
 
     pub fn set_safety(&self, safety: Safety) {
-        self.shared().blackbox.info(Channel::Core, format!("segurança: {safety:?}"));
+        self.shared().blackbox.info(Channel::Core, format!("safety: {safety:?}"));
         self.shared().set_safety(safety);
     }
 
@@ -148,9 +140,9 @@ impl Drone {
         self.shared().video_policy()
     }
 
-    /// Troca a política de taxa do vídeo; os drivers aplicam em até 1 s.
+    /// Troca a política de taxa do vídeo; o driver aplica em até 1 s.
     pub fn set_video_policy(&self, policy: VideoPolicy) {
-        self.shared().blackbox.info(Channel::Core, format!("vídeo: {policy:?}"));
+        self.shared().blackbox.info(Channel::Core, format!("video: {policy:?}"));
         self.shared().set_video_policy(policy);
     }
 
@@ -162,12 +154,13 @@ impl Drone {
         &self.shared().blackbox
     }
 
+    /// Encerra a sessão (e a procura pelo drone, se ainda não conectou).
     pub fn disconnect(&self) {
         if !self.shared().running.swap(false, Ordering::SeqCst) {
             return;
         }
-        // Uma reconexão em andamento desiste no próximo passo do handshake.
-        if let Some(t) = self.relink.lock().unwrap().take() {
+        // Uma procura ou reconexão em andamento desiste no próximo passo do handshake.
+        if let Some(t) = self.worker.lock().unwrap().take() {
             if t.thread().id() != thread::current().id() {
                 let _ = t.join();
             }
@@ -176,8 +169,8 @@ impl Drone {
             driver.shutdown();
         }
         self.shared().finish_flight(true);
-        self.shared().blackbox.info(Channel::Core, "desconectado");
-        self.shared().emit(DroneEvent::Disconnected { reason: "desconectado pelo usuário".into() });
+        self.shared().blackbox.info(Channel::Core, "disconnected");
+        self.shared().emit(DroneEvent::Disconnected { reason: "session closed".into() });
     }
 }
 
@@ -188,11 +181,34 @@ impl Drop for Drone {
 }
 
 impl Session {
+    fn new(config: Config, sink: EventSink, blackbox: Arc<Blackbox>) -> Arc<Session> {
+        let shared = Arc::new(Shared::new(sink, blackbox, config.safety.clone()));
+        shared.set_video_policy(config.video);
+        shared.set_report_options(ReportOptions {
+            dir: config.report_dir.clone(),
+            utc_offset_min: config.utc_offset_min,
+        });
+        Arc::new(Session { shared, config, driver: RwLock::new(None), firmware: Mutex::new(None) })
+    }
+
+    fn spawn(self: &Arc<Self>, f: fn(&Session)) -> JoinHandle<()> {
+        let session = self.clone();
+        thread::Builder::new().name("tello-link".into()).spawn(move || f(&session)).expect("failed to spawn thread")
+    }
+
     fn driver(&self) -> Option<Arc<dyn Driver>> {
         self.driver.read().unwrap().clone()
     }
 
-    /// Thread `tello-relink`: refaz a conexão quando a telemetria some.
+    /// Dorme até `d` passar ou a sessão parar.
+    fn pause(&self, d: Duration) {
+        let until = Instant::now() + d;
+        while self.shared.running() && Instant::now() < until {
+            thread::sleep(WATCH_TICK);
+        }
+    }
+
+    /// Refaz a conexão quando a telemetria some.
     fn watch(&self) {
         while self.shared.running() {
             thread::sleep(WATCH_TICK);
@@ -204,30 +220,56 @@ impl Session {
 
     fn relink(&self) {
         if let Some(old) = self.driver.write().unwrap().take() {
-            self.shared.blackbox.info(Channel::Core, "link perdido: refazendo a conexão");
+            self.shared.blackbox.info(Channel::Core, "link lost: reconnecting");
             old.shutdown();
         }
-        let mut attempt = 0;
-        while self.shared.running() {
-            attempt += 1;
-            self.shared.emit(DroneEvent::Reconnecting { attempt });
-            match open(&self.config, self.protocol, &self.shared) {
-                Ok(driver) => return self.install(driver),
-                Err(e) => self.shared.blackbox.info(Channel::Core, format!("reconexão {attempt}: {e}")),
-            }
-            let next = Instant::now() + RETRY_EVERY;
-            while self.shared.running() && Instant::now() < next {
-                thread::sleep(WATCH_TICK);
-            }
-        }
+        self.search(false);
     }
 
-    /// Põe o driver novo no lugar e devolve o que estava ligado antes da queda.
-    fn install(&self, driver: Arc<dyn Driver>) {
-        self.shared.link_reconnected();
+    /// Tenta conectar até conseguir; devolve `false` se a sessão parou antes.
+    /// Só tenta o handshake com o aparelho no Wi-Fi do drone.
+    fn search(&self, first: bool) -> bool {
+        let mut attempt = 0;
+        let mut last: Option<(u32, bool)> = None;
+        while self.shared.running() {
+            let net = check_network(self.config.drone_ip);
+            let on_wifi = net.same_subnet;
+            if on_wifi {
+                attempt += 1;
+            }
+            if last != Some((attempt, on_wifi)) {
+                if !on_wifi && !matches!(last, Some((_, false))) {
+                    let ip = net.local_ip.map_or("none".into(), |ip| ip.to_string());
+                    self.shared.blackbox.info(Channel::Core, format!("not on the drone's Wi-Fi (local IP: {ip})"));
+                }
+                last = Some((attempt, on_wifi));
+                self.shared.emit(DroneEvent::Searching { attempt, on_drone_wifi: on_wifi });
+            }
+            if !on_wifi {
+                self.pause(NETWORK_POLL);
+                continue;
+            }
+            match open(&self.config, &self.shared) {
+                Ok(driver) => {
+                    self.install(driver, first);
+                    return self.shared.running();
+                }
+                Err(e) => self.shared.blackbox.info(Channel::Core, format!("connection attempt {attempt}: {e}")),
+            }
+            self.pause(RETRY_EVERY);
+        }
+        false
+    }
+
+    /// Põe o driver novo no lugar. Depois de uma queda, devolve o que estava
+    /// ligado antes dela.
+    fn install(&self, driver: Arc<dyn Driver>, first: bool) {
+        if !first {
+            self.shared.link_reconnected();
+        }
         let restore = |action: Action| {
             if let Err(e) = driver.action(&action) {
-                self.shared.blackbox.info(Channel::Core, format!("ao reconectar, {action:?} falhou: {e}"));
+                self.shared.blackbox.info(Channel::Core, format!("on reconnect, {action:?} failed: {e}"));
             }
         };
         if self.shared.video_wanted() {
@@ -236,7 +278,6 @@ impl Session {
         if self.shared.telemetry().fast_mode == Some(true) {
             restore(Action::SetFastMode { on: true });
         }
-        let caps = driver.caps();
         {
             let mut slot = self.driver.write().unwrap();
             if !self.shared.running() {
@@ -246,8 +287,7 @@ impl Session {
             }
             *slot = Some(driver);
         }
-        *self.caps.lock().unwrap() = caps.clone();
-        self.shared.blackbox.info(Channel::Core, format!("reconectado: {caps:?}"));
-        self.shared.emit(DroneEvent::Connected { caps });
+        self.shared.blackbox.info(Channel::Core, if first { "connected" } else { "reconnected" });
+        self.shared.emit(DroneEvent::Connected);
     }
 }

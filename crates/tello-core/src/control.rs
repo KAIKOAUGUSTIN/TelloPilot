@@ -71,7 +71,7 @@ impl Shared {
 
     pub fn warn(&self, code: WarningCode, message: impl Into<String>) {
         let message = message.into();
-        self.blackbox.info(Channel::Core, format!("aviso {code:?}: {message}"));
+        self.blackbox.info(Channel::Core, format!("warning {code:?}: {message}"));
         self.recorder.lock().unwrap().warning(code, &message, Instant::now());
         self.emit(DroneEvent::Warning { code, message });
     }
@@ -142,13 +142,13 @@ impl Shared {
             match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, report.render_html())) {
                 Ok(()) => Some(path.display().to_string()),
                 Err(e) => {
-                    self.blackbox.info(Channel::Core, format!("não foi possível salvar o relatório do voo: {e}"));
+                    self.blackbox.info(Channel::Core, format!("could not save the flight report: {e}"));
                     None
                 }
             }
         });
         let summary = report.summary;
-        self.blackbox.info(Channel::Core, format!("relatório do voo: {summary:?} em {path:?}"));
+        self.blackbox.info(Channel::Core, format!("flight report: {summary:?} at {path:?}"));
         self.emit(DroneEvent::FlightReport { path, summary });
     }
 
@@ -198,7 +198,7 @@ impl Shared {
         self.apply_telemetry(update, true);
     }
 
-    /// Atualiza a telemetria com dados de outra origem (ex.: resposta a `battery?`).
+    /// Atualiza a telemetria com dados que não contam como sinal de link (ex.: Wi-Fi, luz).
     pub fn patch_telemetry(&self, update: impl FnOnce(&mut Telemetry)) {
         self.apply_telemetry(update, false);
     }
@@ -222,7 +222,7 @@ impl Shared {
             recorder.sample(&snapshot, Instant::now());
         }
         if restored {
-            self.warn(WarningCode::LinkRestored, "Telemetria voltou a chegar.");
+            self.warn(WarningCode::LinkRestored, "Telemetry is arriving again.");
         }
         self.check_battery(&snapshot);
         self.check_conditions(&snapshot);
@@ -240,7 +240,7 @@ impl Shared {
         }
         if update.changed {
             self.recorder.lock().unwrap().conditions(&active, Instant::now());
-            self.blackbox.info(Channel::Core, format!("condições ativas: {active:?}"));
+            self.blackbox.info(Channel::Core, format!("active conditions: {active:?}"));
             self.emit(DroneEvent::Conditions { active });
         }
     }
@@ -251,7 +251,7 @@ impl Shared {
         };
         if bat <= limit && self.is_flying() && !self.auto_land_done.swap(true, Ordering::Relaxed) {
             self.auto_land_pending.store(true, Ordering::Relaxed);
-            self.warn(WarningCode::AutoLand, format!("Bateria em {bat}%: pousando automaticamente."));
+            self.warn(WarningCode::AutoLand, format!("Battery at {bat}%: landing automatically."));
         }
     }
 
@@ -286,7 +286,7 @@ impl Shared {
                 link.lost = true;
                 drop(link);
                 self.recorder.lock().unwrap().link(true, Instant::now());
-                self.warn(WarningCode::LinkLost, "A telemetria parou de chegar. Verifique o Wi-Fi do drone.");
+                self.warn(WarningCode::LinkLost, "Telemetry stopped arriving. Check the drone's Wi-Fi.");
             }
             _ => {}
         }

@@ -68,20 +68,16 @@ pub fn translate(action: &Action) -> Result<AppCommand, Error> {
         Action::CalibrateCog => CalibrateCog(Packet::new(kind::SET, id::CALIBRATE, vec![1])),
         Action::SetMaxHeight { m } => {
             if !(1..=30).contains(m) {
-                return Err(Error::Protocol(format!("altura máxima fora do intervalo 1..30 m: {m}")));
+                return Err(Error::Protocol(format!("max height out of range 1..30 m: {m}")));
             }
             set(id::SET_ALT_LIMIT, m.to_le_bytes().to_vec())
         }
         Action::SetVideoBitrate { level } => {
             if *level > 5 {
-                return Err(Error::Protocol(format!("taxa de vídeo fora do intervalo 0..5: {level}")));
+                return Err(Error::Protocol(format!("video bitrate level out of range 0..5: {level}")));
             }
             set(id::VIDEO_RATE, vec![*level])
         }
-        Action::Move { .. } | Action::Rotate { .. } | Action::SetSpeed { .. } => {
-            return Err(Error::NotSupported("movimentos por distância e velocidade fixa: use o modo SDK"))
-        }
-        Action::Raw { .. } => return Err(Error::NotSupported("comandos de texto: use o modo SDK")),
     })
 }
 
@@ -90,18 +86,18 @@ pub fn translate(action: &Action) -> Result<AppCommand, Error> {
 pub fn check_cog_calibration(t: &Telemetry, flying: bool, sticks: Sticks, active: &[Condition]) -> Result<(), Error> {
     let refuse = |why: &str| Err(Error::Refused(why.into()));
     if !flying {
-        return refuse("decole e deixe o drone pairando antes de calibrar o centro de massa");
+        return refuse("take off and let the drone hover before calibrating the center of gravity");
     }
     match t.height_cm {
-        None => return refuse("a altura do drone ainda não chegou"),
-        Some(h) if h > COG_MAX_HEIGHT_CM => return refuse("desça para menos de 1,5 m antes de calibrar"),
+        None => return refuse("the drone has not reported its height yet"),
+        Some(h) if h > COG_MAX_HEIGHT_CM => return refuse("come down below 1.5 m before calibrating"),
         _ => {}
     }
     if !sticks.is_neutral() {
-        return refuse("solte os sticks: o drone precisa estar pairando parado");
+        return refuse("release the sticks: the drone must hover still");
     }
     if active.contains(&Condition::Wind) {
-        return refuse("com vento a calibração sai errada: voe num lugar fechado");
+        return refuse("wind spoils the calibration: fly indoors");
     }
     Ok(())
 }
@@ -140,7 +136,7 @@ mod tests {
         assert_eq!(pkt(Action::SmartVideo { mode: SmartVideo::Circle }).payload, [0x09]);
         assert_eq!(pkt(Action::SetMaxHeight { m: 10 }).payload, [10, 0]);
         assert_eq!(translate(&Action::Emergency).unwrap(), AppCommand::Emergency);
-        assert!(matches!(translate(&Action::Raw { text: "x".into() }), Err(Error::NotSupported(_))));
         assert!(translate(&Action::SetMaxHeight { m: 0 }).is_err());
+        assert!(translate(&Action::SetVideoBitrate { level: 6 }).is_err());
     }
 }

@@ -9,23 +9,19 @@ pub const DEFAULT_DRONE_IP: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 10, 1));
 #[serde(default)]
 pub struct Config {
     pub drone_ip: IpAddr,
-    /// Porta de comandos no drone (SDK e protocolo do app).
+    /// Porta de comandos e telemetria no drone.
     pub command_port: u16,
     /// Porta local para comandos; 0 = qualquer porta livre.
     pub local_command_port: u16,
-    /// Porta local onde o drone entrega o estado do SDK.
-    pub state_port: u16,
-    /// Porta local onde o drone entrega o vídeo no modo SDK.
+    /// Porta local de vídeo, anunciada no handshake.
     pub video_port: u16,
-    /// Porta local de vídeo anunciada no handshake do protocolo do app.
-    pub app_video_port: u16,
-    /// Pasta para as fotos em alta resolução (protocolo do app).
+    /// Pasta para as fotos em alta resolução.
     pub photo_dir: Option<PathBuf>,
     pub safety: Safety,
     pub video: VideoPolicy,
     /// Refaz a conexão sozinho quando a telemetria para de chegar.
     pub auto_reconnect: bool,
-    /// Pasta para o relatório de cada voo (`voo-<data>.html`).
+    /// Pasta para o relatório de cada voo (`flight-<data>.html`).
     pub report_dir: Option<PathBuf>,
     /// Fuso do usuário em minutos a partir do UTC, para a hora do relatório.
     pub utc_offset_min: i32,
@@ -37,9 +33,7 @@ impl Default for Config {
             drone_ip: DEFAULT_DRONE_IP,
             command_port: 8889,
             local_command_port: 0,
-            state_port: 8890,
-            video_port: 11111,
-            app_video_port: 6038,
+            video_port: 6038,
             photo_dir: None,
             safety: Safety::default(),
             video: VideoPolicy::default(),
@@ -56,7 +50,7 @@ impl Default for Config {
 #[serde(default)]
 pub struct VideoPolicy {
     /// Baixa a taxa quando o vídeo perde pacotes e sobe de novo quando o link
-    /// melhora (só no modo App, que informa a perda).
+    /// melhora.
     pub adaptive: bool,
     /// Com `adaptive`, o nível máximo; sem, o nível fixo (0 = o drone escolhe).
     pub level: u8,

@@ -22,7 +22,6 @@ const MAX_WARNINGS: usize = 200;
 /// Um resumo de vídeo mais velho que isso não vale para a amostra.
 const VIDEO_STALE: Duration = Duration::from_secs(2);
 
-const HOT_C: i32 = 85;
 const LOW_BATTERY: u8 = 15;
 const HIGH_VIDEO_LOSS: f32 = 5.0;
 
@@ -40,7 +39,6 @@ pub struct Sample {
     pub battery: Option<u8>,
     pub height_cm: Option<i32>,
     pub wifi: Option<u8>,
-    pub temp_c: Option<i32>,
     pub video_loss_pct: Option<f32>,
 }
 
@@ -78,7 +76,6 @@ pub struct FlightSummary {
     pub wifi_min: Option<u8>,
     pub wifi_avg: Option<u8>,
     pub video_loss_avg: Option<f32>,
-    pub temp_max_c: Option<i32>,
     pub warnings: u32,
     pub link_lost_s: u32,
     /// Possíveis causas de instabilidade, da mais provável para a menos.
@@ -172,14 +169,8 @@ impl FlightRecorder {
         }
         f.last_sample = Some(now);
         let video_loss_pct = f.video.filter(|(at, _)| now.saturating_duration_since(*at) < VIDEO_STALE).map(|v| v.1);
-        let sample = Sample {
-            t_s: f.t(now),
-            battery: t.battery,
-            height_cm: t.height_cm,
-            wifi: t.wifi_strength,
-            temp_c: t.temp_high_c,
-            video_loss_pct,
-        };
+        let sample =
+            Sample { t_s: f.t(now), battery: t.battery, height_cm: t.height_cm, wifi: t.wifi_strength, video_loss_pct };
         f.samples.push(sample);
     }
 
@@ -266,7 +257,6 @@ fn summarize(f: &Flight, duration_s: f32, interrupted: bool) -> FlightSummary {
         wifi_avg: (!wifi.is_empty())
             .then(|| (wifi.iter().map(|&w| u32::from(w)).sum::<u32>() as f32 / wifi.len() as f32).round() as u8),
         video_loss_avg: (f.video_loss.1 > 0).then(|| (f.video_loss.0 / f64::from(f.video_loss.1)) as f32),
-        temp_max_c: s.iter().filter_map(|x| x.temp_c).max(),
         warnings: f.warning_count,
         link_lost_s: total(&f.spans, Trouble::LinkLost).round() as u32,
         causes: Vec::new(),
@@ -280,50 +270,47 @@ fn causes(s: &FlightSummary, spans: &[Span], duration_s: f32) -> Vec<String> {
     let mut out = Vec::new();
     if s.link_lost_s >= 1 {
         out.push(format!(
-            "A conexão caiu por {} no total. Voe mais perto e sem paredes ou árvores entre você e o drone.",
+            "The link dropped for {} in total. Fly closer, with no walls or trees between you and the drone.",
             duration(s.link_lost_s)
         ));
     }
     let low_light = total(spans, Trouble::Condition(Condition::LowLight));
     if duration_s > 0.0 && low_light / duration_s >= 0.1 {
         out.push(format!(
-            "Pouca luz para a câmera de baixo em {:.0}% do voo: o drone perde a referência do chão e deriva. \
-             Voe num lugar mais claro e sobre um chão com textura.",
+            "Too dark for the downward camera during {:.0}% of the flight: the drone loses track of the ground \
+             and drifts. Fly somewhere brighter, over a textured floor.",
             low_light / duration_s * 100.0
         ));
     }
     let wind = secs(Trouble::Condition(Condition::Wind));
     if wind >= 3 {
-        out.push(format!("Vento forte por {}: o drone deriva e gasta mais bateria para se segurar.", duration(wind)));
+        out.push(format!(
+            "Strong wind for {}: the drone drifts and spends more battery holding its position.",
+            duration(wind)
+        ));
     }
     let high = secs(Trouble::Condition(Condition::HighAltitude));
     if high >= 3 {
-        out.push(format!("Acima de 6 m por {}, onde a câmera de baixo não enxerga o chão.", duration(high)));
+        out.push(format!("Above 6 m for {}, where the downward camera can't see the ground.", duration(high)));
     }
     let weak = secs(Trouble::Condition(Condition::WeakSignal));
     if weak >= 5 || s.wifi_min.is_some_and(|w| w < WEAK_SIGNAL) {
-        let min = s.wifi_min.map(|w| format!(" O mínimo foi {w}%.")).unwrap_or_default();
-        let span = if weak >= 1 { format!(" por {}", duration(weak)) } else { String::new() };
-        out.push(format!("Sinal Wi-Fi fraco{span}.{min} Comandos e vídeo atrasam com sinal baixo."));
+        let min = s.wifi_min.map(|w| format!(" The minimum was {w}%.")).unwrap_or_default();
+        let span = if weak >= 1 { format!(" for {}", duration(weak)) } else { String::new() };
+        out.push(format!("Weak Wi-Fi signal{span}.{min} Commands and video lag when the signal is low."));
     }
     if let Some(loss) = s.video_loss_avg.filter(|&l| l > HIGH_VIDEO_LOSS) {
         out.push(format!(
-            "O vídeo perdeu em média {} dos pacotes. Escolha uma qualidade menor em Configurações → Vídeo \
-             ou voe mais perto.",
+            "The video lost {} of its packets on average. Pick a lower quality in Settings → Video \
+             or fly closer.",
             pct(loss)
         ));
     }
-    if let Some(t) = s.temp_max_c.filter(|&t| t >= HOT_C) {
-        out.push(format!(
-            "A temperatura chegou a {t} °C. O Tello esquenta rápido parado no chão com o vídeo ligado; \
-             deixe esfriar entre os voos."
-        ));
-    }
     if let Some(b) = s.battery_end.filter(|&b| b <= LOW_BATTERY) {
-        out.push(format!("A bateria terminou em {b}%: com carga baixa o drone perde força e pousa sozinho."));
+        out.push(format!("The battery ended at {b}%: on a low charge the drone loses power and lands by itself."));
     }
     if s.interrupted {
-        out.push("O voo terminou sem pouso registrado: a conexão foi encerrada com o drone no ar.".into());
+        out.push("The flight ended without a recorded landing: the session closed with the drone in the air.".into());
     }
     out
 }
@@ -345,9 +332,8 @@ fn esc(s: &str) -> String {
     out
 }
 
-/// Número com vírgula decimal.
 fn dec(v: f32, places: usize) -> String {
-    format!("{v:.places$}").replace('.', ",")
+    format!("{v:.places$}")
 }
 
 fn pct(v: f32) -> String {
@@ -377,11 +363,11 @@ fn offset_label(min: i32) -> String {
 
 fn trouble_label(t: Trouble) -> &'static str {
     match t {
-        Trouble::Condition(Condition::LowLight) => "Pouca luz",
-        Trouble::Condition(Condition::Wind) => "Vento forte",
-        Trouble::Condition(Condition::WeakSignal) => "Wi-Fi fraco",
-        Trouble::Condition(Condition::HighAltitude) => "Acima de 6 m",
-        Trouble::LinkLost => "Sem conexão",
+        Trouble::Condition(Condition::LowLight) => "Low light",
+        Trouble::Condition(Condition::Wind) => "Strong wind",
+        Trouble::Condition(Condition::WeakSignal) => "Weak Wi-Fi",
+        Trouble::Condition(Condition::HighAltitude) => "Above 6 m",
+        Trouble::LinkLost => "No link",
     }
 }
 
@@ -479,7 +465,7 @@ fn timeline(out: &mut String, spans: &[Span], dur: f32) {
     if rows.is_empty() {
         return;
     }
-    out.push_str("<div class=\"chart\"><h3>Linha do tempo</h3><div class=\"tl\">");
+    out.push_str("<div class=\"chart\"><h3>Timeline</h3><div class=\"tl\">");
     for trouble in rows {
         let _ = write!(out, "<span>{}</span><div class=\"track\">", trouble_label(trouble));
         let class = if trouble == Trouble::LinkLost { " class=\"link\"" } else { "" };
@@ -487,7 +473,7 @@ fn timeline(out: &mut String, spans: &[Span], dur: f32) {
             let (a, b) = (frac(s.start_s, dur), frac(s.end_s, dur));
             let _ = write!(
                 out,
-                "<i{class} style=\"left:{:.2}%;width:{:.2}%\" title=\"{} a {}\"></i>",
+                "<i{class} style=\"left:{:.2}%;width:{:.2}%\" title=\"{} to {}\"></i>",
                 a * 100.0,
                 (b - a) * 100.0,
                 clock(s.start_s),
@@ -505,58 +491,55 @@ impl FlightReport {
         from_unix_millis(self.summary.started_unix_ms + i64::from(self.utc_offset_min) * 60_000)
     }
 
-    /// `voo-AAAAMMDD-HHMMSS.html`, na hora local.
+    /// `flight-AAAAMMDD-HHMMSS.html`, na hora local.
     pub fn file_name(&self) -> String {
         let t = self.local();
-        format!("voo-{:04}{:02}{:02}-{:02}{:02}{:02}.html", t.year, t.month, t.day, t.hour, t.minute, t.second)
+        format!("flight-{:04}{:02}{:02}-{:02}{:02}{:02}.html", t.year, t.month, t.day, t.hour, t.minute, t.second)
     }
 
     pub fn render_html(&self) -> String {
         let s = &self.summary;
         let t = self.local();
-        let date = format!("{:02}/{:02}/{:04}", t.day, t.month, t.year);
+        let date = format!("{:04}-{:02}-{:02}", t.year, t.month, t.day);
         let time = format!("{:02}:{:02}:{:02}", t.hour, t.minute, t.second);
         let dur = s.duration_s as f32;
         let mut out = String::with_capacity(16 * 1024);
         let _ = write!(
             out,
-            "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">\
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
              <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-             <title>Voo de {date} {}</title><style>{CSS}</style></head><body><main>\
-             <h1>Relatório do voo</h1><p class=\"sub\">{date}, {time} ({}) · {}{}</p>",
+             <title>Flight {date} {}</title><style>{CSS}</style></head><body><main>\
+             <h1>Flight report</h1><p class=\"sub\">{date}, {time} ({}) · {}{}</p>",
             &time[..5],
             offset_label(self.utc_offset_min),
             duration(s.duration_s),
-            if s.interrupted { " · interrompido" } else { "" }
+            if s.interrupted { " · interrupted" } else { "" }
         );
 
         out.push_str("<section class=\"cards\">");
         let mut card = |value: String, label: &str| {
             let _ = write!(out, "<div class=\"card\"><b>{}</b><span>{}</span></div>", esc(&value), esc(label));
         };
-        card(duration(s.duration_s), "Duração");
+        card(duration(s.duration_s), "Duration");
         if let (Some(a), Some(b)) = (s.battery_start, s.battery_end) {
-            card(format!("{a}% → {b}%"), "Bateria");
+            card(format!("{a}% → {b}%"), "Battery");
         }
         if let Some(h) = s.max_height_cm {
-            card(format!("{} m", dec(h as f32 / 100.0, 1)), "Altura máxima");
+            card(format!("{} m", dec(h as f32 / 100.0, 1)), "Max height");
         }
         if let (Some(min), Some(avg)) = (s.wifi_min, s.wifi_avg) {
-            card(format!("{min}% / {avg}%"), "Wi-Fi mínimo / médio");
+            card(format!("{min}% / {avg}%"), "Wi-Fi min / avg");
         }
         if let Some(loss) = s.video_loss_avg {
-            card(pct(loss), "Perda média de vídeo");
+            card(pct(loss), "Avg video loss");
         }
-        if let Some(temp) = s.temp_max_c {
-            card(format!("{temp} °C"), "Temperatura máxima");
-        }
-        card(s.warnings.to_string(), "Avisos");
-        card(duration(s.link_lost_s), "Sem conexão");
+        card(s.warnings.to_string(), "Warnings");
+        card(duration(s.link_lost_s), "No link");
         out.push_str("</section>");
 
-        out.push_str("<h2>Possíveis causas</h2>");
+        out.push_str("<h2>Possible causes</h2>");
         if s.causes.is_empty() {
-            out.push_str("<p class=\"none\">Nada fora do normal foi registrado neste voo.</p>");
+            out.push_str("<p class=\"none\">Nothing out of the ordinary was recorded on this flight.</p>");
         } else {
             out.push_str("<ul class=\"causes\">");
             for c in &s.causes {
@@ -565,25 +548,24 @@ impl FlightReport {
             out.push_str("</ul>");
         }
 
-        out.push_str("<h2>Gráficos</h2>");
+        out.push_str("<h2>Charts</h2>");
         let series = |f: fn(&Sample) -> Option<f32>| -> Vec<(f32, Option<f32>)> {
             self.samples.iter().map(|x| (x.t_s, f(x))).collect()
         };
         timeline(&mut out, &self.spans, dur);
-        line_chart(&mut out, "Bateria", "%", dur, &series(|x| x.battery.map(f32::from)), (0.0, 100.0));
-        line_chart(&mut out, "Altura", " m", dur, &series(|x| x.height_cm.map(|h| h as f32 / 100.0)), (0.0, 1.0));
-        line_chart(&mut out, "Sinal Wi-Fi", "%", dur, &series(|x| x.wifi.map(f32::from)), (0.0, 100.0));
-        line_chart(&mut out, "Perda de vídeo", "%", dur, &series(|x| x.video_loss_pct), (0.0, 10.0));
-        line_chart(&mut out, "Temperatura", " °C", dur, &series(|x| x.temp_c.map(|t| t as f32)), (f32::MAX, f32::MIN));
+        line_chart(&mut out, "Battery", "%", dur, &series(|x| x.battery.map(f32::from)), (0.0, 100.0));
+        line_chart(&mut out, "Height", " m", dur, &series(|x| x.height_cm.map(|h| h as f32 / 100.0)), (0.0, 1.0));
+        line_chart(&mut out, "Wi-Fi signal", "%", dur, &series(|x| x.wifi.map(f32::from)), (0.0, 100.0));
+        line_chart(&mut out, "Video loss", "%", dur, &series(|x| x.video_loss_pct), (0.0, 10.0));
 
         if !self.warnings.is_empty() {
-            out.push_str("<h2>Avisos</h2><table>");
+            out.push_str("<h2>Warnings</h2><table>");
             for w in &self.warnings {
                 let _ = write!(out, "<tr><td class=\"t\">{}</td><td>{}</td></tr>", clock(w.t_s), esc(&w.message));
             }
             out.push_str("</table>");
         }
-        out.push_str("<footer>Gerado pelo Tello Pilot.</footer></main></body></html>\n");
+        out.push_str("<footer>Generated by Tello Pilot.</footer></main></body></html>\n");
         out
     }
 }
@@ -601,7 +583,6 @@ mod tests {
             battery: Some(battery),
             height_cm: Some(height_cm),
             wifi_strength: Some(wifi),
-            temp_high_c: Some(60),
             ..Default::default()
         }
     }
@@ -643,7 +624,7 @@ mod tests {
         assert_eq!(s.video_loss_avg, Some(3.0));
         assert_eq!(s.warnings, 1, "o aviso de link restabelecido não conta");
         assert!(s.causes.is_empty(), "{:?}", s.causes);
-        assert_eq!(report.file_name(), "voo-20240229-123456.html");
+        assert_eq!(report.file_name(), "flight-20240229-123456.html");
     }
 
     #[test]
@@ -675,13 +656,13 @@ mod tests {
         assert_eq!(s.link_lost_s, 3);
         let causes = s.causes.join("\n");
         for expected in [
-            "conexão caiu por 3 s",
-            "Pouca luz",
-            "em 50% do voo",
-            "Vento forte por 16 s",
-            "Wi-Fi fraco",
+            "link dropped for 3 s",
+            "Too dark",
+            "50% of the flight",
+            "Strong wind for 16 s",
+            "Weak Wi-Fi",
             "12%",
-            "sem pouso",
+            "without a recorded landing",
         ] {
             assert!(causes.contains(expected), "faltou '{expected}' em:\n{causes}");
         }
@@ -698,10 +679,10 @@ mod tests {
         let report = r.finish(at(t0, 8.0), false).unwrap();
         let html = report.render_html();
         assert!(html.starts_with("<!doctype html>"));
-        assert!(html.contains("29/02/2024, 09:34:56 (UTC−03:00)"), "hora local");
-        assert_eq!(report.file_name(), "voo-20240229-093456.html");
+        assert!(html.contains("2024-02-29, 09:34:56 (UTC−03:00)"), "hora local");
+        assert_eq!(report.file_name(), "flight-20240229-093456.html");
         assert!(html.contains("<svg") && html.contains("<polyline") && html.contains("class=\"track\"><i style="));
-        assert!(html.contains("Linha do tempo") && html.contains("Vento forte"));
+        assert!(html.contains("Timeline") && html.contains("Strong wind"));
         assert!(html.contains("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; cia"));
         assert!(!html.contains("<script"), "nada de JS");
         assert!(!html.contains("http"), "sem recursos externos");
@@ -719,9 +700,9 @@ mod tests {
     }
 
     #[test]
-    fn formats_numbers_in_portuguese() {
-        assert_eq!(dec(1.26, 1), "1,3");
-        assert_eq!(pct(3.456), "3,5%");
+    fn formats_numbers() {
+        assert_eq!(dec(1.26, 1), "1.3");
+        assert_eq!(pct(3.456), "3.5%");
         assert_eq!(pct(12.4), "12%");
         assert_eq!(duration(59), "59 s");
         assert_eq!(duration(120), "2 min");

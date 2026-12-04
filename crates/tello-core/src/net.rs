@@ -12,8 +12,8 @@ pub fn bind_udp(port: u16, what: &str) -> Result<UdpSocket, Error> {
     UdpSocket::bind(addr).map_err(|e| {
         if e.kind() == io::ErrorKind::AddrInUse {
             Error::Protocol(format!(
-                "a porta UDP {port} ({what}) já está em uso. Feche o app oficial do Tello \
-                 ou outro programa que esteja conectado ao drone."
+                "UDP port {port} ({what}) is already in use. Close the official Tello app \
+                 or any other program connected to the drone."
             ))
         } else {
             Error::Io(e)
