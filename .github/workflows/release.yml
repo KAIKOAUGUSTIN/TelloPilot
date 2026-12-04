@@ -1,8 +1,8 @@
 name: Release
 
-# Cada commit no main vira uma release: calcula a versão pelos commits, grava
-# o commit de versão (quando o main permite), gera os instaladores de todas as
-# plataformas e publica a release com o changelog.
+# Every commit to main becomes a release: computes the version from the commits,
+# writes the version commit (when main allows it), builds the installers for all
+# platforms and publishes the release with the changelog.
 
 on:
   push:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: Salto de versão
+        description: Version bump
         type: choice
         options: [auto, patch, minor, major]
         default: auto
@@ -18,15 +18,15 @@ on:
 permissions:
   contents: write
 
-# Uma release por vez, na ordem dos commits; nenhuma é cancelada.
+# One release at a time, in commit order; none is canceled.
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
   version:
-    name: Versão e changelog
-    # Só no branch padrão, e nunca para o próprio commit de versão.
+    name: Version and changelog
+    # Only on the default branch, and never for the version commit itself.
     if: >-
       github.ref_name == github.event.repository.default_branch &&
       !startsWith(github.event.head_commit.message, 'chore(release):')
@@ -40,18 +40,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          # Com RELEASE_TOKEN (de um admin liberado na ruleset) o commit de versão
-          # entra no main; com o token padrão a ruleset recusa o push.
+          # With RELEASE_TOKEN (from an admin allowed by the ruleset) the version commit
+          # lands on main; with the default token the ruleset rejects the push.
           token: ${{ secrets.RELEASE_TOKEN || github.token }}
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: Calcular a versão
+      - name: Compute the version
         id: next
         env:
           BUMP: ${{ inputs.bump || 'auto' }}
         run: node scripts/release/version.mjs next --bump "$BUMP" --notes release-notes.md
-      - name: Commit de versão
+      - name: Version commit
         id: commit
         if: steps.next.outputs.release == 'true' && steps.next.outputs.commit == 'true'
         env:
@@ -65,31 +65,31 @@ jobs:
           git commit -q -m "chore(release): v$VERSION"
           if git push origin "HEAD:$GITHUB_REF_NAME"; then
             echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-            echo "Commit \`chore(release): v$VERSION\` enviado ao \`$GITHUB_REF_NAME\`." >> "$GITHUB_STEP_SUMMARY"
+            echo "Commit \`chore(release): v$VERSION\` pushed to \`$GITHUB_REF_NAME\`." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::warning::O main recusou o commit de versão; a v$VERSION sai com a versão aplicada só no build."
+            echo "::warning::main rejected the version commit; v$VERSION ships with the version applied only in the build."
             cat >> "$GITHUB_STEP_SUMMARY" <<EOF
-          ### Commit de versão recusado
+          ### Version commit rejected
 
-          A release **v$VERSION** sai normalmente (a versão é aplicada só durante o build),
-          mas os arquivos do \`$GITHUB_REF_NAME\` e o \`CHANGELOG.md\` continuam na versão anterior.
+          Release **v$VERSION** ships normally (the version is applied only during the build),
+          but the files on \`$GITHUB_REF_NAME\` and \`CHANGELOG.md\` stay at the previous version.
 
-          Para o commit automático entrar no main:
-          1. Crie um token *fine-grained* com acesso a este repositório e permissão **Contents: Read and write**.
-          2. Cadastre-o em *Settings → Secrets and variables → Actions* como \`RELEASE_TOKEN\`.
-          3. Na ruleset do main (*Settings → Rules → Rulesets*), adicione **Repository admin** em *Bypass list*.
+          To get the automatic commit into main:
+          1. Create a *fine-grained* token with access to this repository and **Contents: Read and write** permission.
+          2. Add it under *Settings → Secrets and variables → Actions* as \`RELEASE_TOKEN\`.
+          3. In the main ruleset (*Settings → Rules → Rulesets*), add **Repository admin** to the *Bypass list*.
           EOF
           fi
-      - name: Resumo
+      - name: Summary
         env:
           RELEASE: ${{ steps.next.outputs.release }}
           TAG: ${{ steps.next.outputs.tag }}
           PREVIOUS: ${{ steps.next.outputs.previous }}
         run: |
           if [ "$RELEASE" = "true" ]; then
-            { echo "## Release $TAG"; echo; echo "Anterior: ${PREVIOUS:-nenhuma}"; echo; cat release-notes.md; } >> "$GITHUB_STEP_SUMMARY"
+            { echo "## Release $TAG"; echo; echo "Previous: ${PREVIOUS:-none}"; echo; cat release-notes.md; } >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "Nenhuma mudança desde $TAG: sem release." >> "$GITHUB_STEP_SUMMARY"
+            echo "No changes since $TAG: no release." >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@v7
         if: steps.next.outputs.release == 'true'
@@ -101,15 +101,15 @@ jobs:
     name: Build
     needs: version
     if: needs.version.outputs.release == 'true'
-    # Compila o commit do push com a versão aplicada pelo version.mjs: o mesmo
-    # conteúdo do commit de versão, sem fazer checkout de outro ref.
+    # Builds the pushed commit with the version applied by version.mjs: the same
+    # content as the version commit, without checking out another ref.
     uses: ./.github/workflows/build.yml
     with:
       version: ${{ needs.version.outputs.version }}
     secrets: inherit
 
   publish:
-    name: Publicar a release
+    name: Publish the release
     needs: [version, build]
     runs-on: ubuntu-latest
     steps:
@@ -126,9 +126,9 @@ jobs:
           cd dist
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      # A tag é criada junto com a release: se algum build falhar, nada é
-      # publicado e o próximo commit tenta a mesma versão de novo.
-      - name: Criar a release
+      # The tag is created together with the release: if any build fails, nothing
+      # is published and the next commit tries the same version again.
+      - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
@@ -141,4 +141,4 @@ jobs:
             gh release create "$TAG" dist/* -R "$GITHUB_REPOSITORY" --target "$SHA" \
               --title "Tello Pilot $VERSION" --notes-file release-notes.md --latest
           fi
-          echo "Release publicada: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "Release published: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"

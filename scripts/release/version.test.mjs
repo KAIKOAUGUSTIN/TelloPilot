@@ -202,11 +202,11 @@ describe('notas e changelog', () => {
     ];
     const notes = renderNotes({ version: '0.2.0', previous: '0.1.0', commits }, 'eu/tello', new Date('2026-01-02'));
     assert.match(notes, /^## \[0\.2\.0\]\(https:\/\/github\.com\/eu\/tello\/compare\/v0\.1\.0\.\.\.v0\.2\.0\) \(2026-01-02\)/);
-    assert.match(notes, /### Novidades\n\n- \*\*ui:\*\* Botão de foto \(\[aaaaaaa\]\(https:\/\/github\.com\/eu\/tello\/commit\/a{40}\)\)/);
-    assert.match(notes, /### Correções\n\n- Vídeo travando/);
-    assert.match(notes, /### Outras mudanças\n\n- Ajusta README/);
-    assert.match(notes, /### Dependências\n\n- Bump tauri/);
-    assert.ok(notes.indexOf('Novidades') < notes.indexOf('Correções'));
+    assert.match(notes, /### Features\n\n- \*\*ui:\*\* Botão de foto \(\[aaaaaaa\]\(https:\/\/github\.com\/eu\/tello\/commit\/a{40}\)\)/);
+    assert.match(notes, /### Fixes\n\n- Vídeo travando/);
+    assert.match(notes, /### Other changes\n\n- Ajusta README/);
+    assert.match(notes, /### Dependencies\n\n- Bump tauri/);
+    assert.ok(notes.indexOf('Features') < notes.indexOf('Fixes'));
   });
 
   it('o changelog mais novo fica no topo', () => {

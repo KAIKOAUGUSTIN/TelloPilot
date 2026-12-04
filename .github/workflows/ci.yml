@@ -1,6 +1,6 @@
 name: CI
 
-# Testes rápidos. Os instaladores de cada plataforma saem do build.yml.
+# Quick tests. Each platform's installers come from build.yml.
 
 on:
   push:
@@ -16,7 +16,7 @@ env:
 
 jobs:
   rust:
-    name: Rust (testes)
+    name: Rust (tests)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -29,7 +29,7 @@ jobs:
       - run: cargo test -p tello-core -p tello-sim -p tello-cli
 
   ui:
-    name: Interface (checagem e build)
+    name: Interface (check and build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -43,7 +43,7 @@ jobs:
       - run: npm run test:unit
 
   scripts:
-    name: Scripts de release (testes)
+    name: Release scripts (tests)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

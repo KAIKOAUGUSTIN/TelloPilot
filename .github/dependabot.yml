@@ -1,7 +1,7 @@
 version: 2
 
 updates:
-  # Workspace Rust (crates/* e src-tauri), um único Cargo.lock na raiz.
+  # Rust workspace (crates/* and src-tauri), a single Cargo.lock at the root.
   - package-ecosystem: cargo
     directory: /
     schedule:
@@ -20,7 +20,7 @@ updates:
           - minor
           - patch
 
-  # Interface (Svelte + Vite) e CLI do Tauri.
+  # Interface (Svelte + Vite) and the Tauri CLI.
   - package-ecosystem: npm
     directory: /
     schedule:
@@ -30,7 +30,7 @@ updates:
     commit-message:
       prefix: deps
     groups:
-      # Mantém @tauri-apps/* alinhado com o crate tauri.
+      # Keeps @tauri-apps/* aligned with the tauri crate.
       tauri:
         patterns:
           - "@tauri-apps/*"
@@ -46,11 +46,11 @@ updates:
           - minor
           - patch
     ignore:
-      # O svelte-check só suporta TypeScript 5/6.
+      # svelte-check only supports TypeScript 5/6.
       - dependency-name: typescript
         update-types:
           - version-update:semver-major
-      # Fixado para combinar com o Chromium usado nos testes locais.
+      # Pinned to match the Chromium used in local tests.
       - dependency-name: "@playwright/test"
         update-types:
           - version-update:semver-major

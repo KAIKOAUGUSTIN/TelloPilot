@@ -31,7 +31,7 @@ const CONVENTIONAL = /^(feat|fix|perf|refactor|docs|style|test|build|ci|chore|re
 
 export function parseVersion(v) {
   const m = SEMVER.exec(v);
-  if (!m) throw new Error(`versão inválida: ${v}`);
+  if (!m) throw new Error(`invalid version: ${v}`);
   return [Number(m[1]), Number(m[2]), Number(m[3])];
 }
 
@@ -72,11 +72,11 @@ function sectionOf(c) {
 }
 
 const SECTIONS = [
-  ['breaking', 'Mudanças incompatíveis'],
-  ['feat', 'Novidades'],
-  ['fix', 'Correções'],
-  ['other', 'Outras mudanças'],
-  ['deps', 'Dependências'],
+  ['breaking', 'Breaking changes'],
+  ['feat', 'Features'],
+  ['fix', 'Fixes'],
+  ['other', 'Other changes'],
+  ['deps', 'Dependencies'],
 ];
 
 // ---------------------------------------------------------------- git
@@ -137,7 +137,7 @@ export function computeNext(cwd, { bump = 'auto' } = {}) {
   const tag = lastTag(cwd);
   const previous = tag ? tag.slice(1) : null;
   const commits = commitsSince(cwd, tag);
-  if (bump !== 'auto' && !LEVELS.includes(bump)) throw new Error(`--bump inválido: ${bump}`);
+  if (bump !== 'auto' && !LEVELS.includes(bump)) throw new Error(`invalid --bump: ${bump}`);
 
   let version;
   let level = null;
@@ -165,7 +165,7 @@ export function renderNotes({ version, previous, commits }, slug, date = new Dat
   const title = base && previous ? `[${version}](${base}/compare/v${previous}...v${version})` : version;
   const out = [`## ${title} (${day})`, ''];
 
-  if (commits.length === 0) out.push(previous ? '- Nova versão sem mudanças de código.' : '- Primeira versão.', '');
+  if (commits.length === 0) out.push(previous ? '- New version with no code changes.' : '- First version.', '');
   for (const [id, name] of SECTIONS) {
     const list = commits.filter((c) => sectionOf(c) === id);
     if (list.length === 0) continue;
@@ -187,16 +187,16 @@ export function renderDownloads(version) {
   return [
     '### Downloads',
     '',
-    '| Plataforma | Arquivo |',
+    '| Platform | File |',
     '| --- | --- |',
     `| Windows 10/11 | ${f('windows_x64-setup.exe')} |`,
-    `| macOS 11+ (Intel e Apple Silicon) | ${f('macos_universal.dmg')} |`,
-    `| Linux | ${f('linux_amd64.AppImage')} ou ${f('linux_amd64.deb')} |`,
+    `| macOS 11+ (Intel and Apple Silicon) | ${f('macos_universal.dmg')} |`,
+    `| Linux | ${f('linux_amd64.AppImage')} or ${f('linux_amd64.deb')} |`,
     `| Android 7+ | ${f('android_universal.apk')} |`,
     `| iOS 16.4+ (sideload) | ${f('ios_unsigned.ipa')} |`,
     '',
-    'O `tello-cli` (diagnóstico pelo terminal) também está anexado para Windows, macOS e Linux.',
-    'Como instalar em cada plataforma: veja a seção **Instalação** do README.',
+    '`tello-cli` (a terminal connection check) is attached for Windows, macOS and Linux too.',
+    'How to install on each platform: see the **Installing** section of the README.',
     '',
   ].join('\n');
 }
@@ -218,7 +218,7 @@ export function setVersion(cwd, version) {
     const crlf = raw.includes('\r\n');
     const before = crlf ? raw.replace(/\r\n/g, '\n') : raw;
     const after = fn(before);
-    if (after === before && !before.includes(version)) throw new Error(`versão não encontrada em ${file}`);
+    if (after === before && !before.includes(version)) throw new Error(`version not found in ${file}`);
     writeFileSync(path, crlf ? after.replace(/\n/g, '\r\n') : after);
   };
 
@@ -254,7 +254,7 @@ function escape(s) {
 
 export function prependChangelog(cwd, notes) {
   const path = join(cwd, 'CHANGELOG.md');
-  const header = '# Changelog\n\nTodas as mudanças do Tello Pilot. Gerado automaticamente a cada release.\n';
+  const header = '# Changelog\n\nAll changes to Tello Pilot. Generated automatically on every release.\n';
   const existing = existsSync(path) ? readFileSync(path, 'utf8') : '';
   const i = existing.indexOf('\n## ');
   const older = i >= 0 ? existing.slice(i + 1).trimEnd() : '';
@@ -300,28 +300,28 @@ function main(argv) {
   }
   if (cmd === 'set') {
     const v = args[0];
-    if (!v) throw new Error('uso: version.mjs set <versão>');
+    if (!v) throw new Error('usage: version.mjs set <version>');
     setVersion(cwd, v);
-    console.log(`versão ${v} aplicada`);
+    console.log(`version ${v} applied`);
     return;
   }
   if (cmd === 'changelog') {
     const v = args[0];
-    if (!v) throw new Error('uso: version.mjs changelog <versão>');
+    if (!v) throw new Error('usage: version.mjs changelog <version>');
     const notes = readFileSync(notesFile, 'utf8');
     // O CHANGELOG guarda só as mudanças; a tabela de downloads fica na release.
     prependChangelog(cwd, notes.split('\n### Downloads')[0]);
-    console.log(`CHANGELOG.md atualizado com a ${v}`);
+    console.log(`CHANGELOG.md updated with ${v}`);
     return;
   }
-  throw new Error('uso: version.mjs next|set|changelog (veja o cabeçalho do arquivo)');
+  throw new Error('usage: version.mjs next|set|changelog (see the top of the file)');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     main(process.argv.slice(2));
   } catch (e) {
-    console.error(`erro: ${e.message}`);
+    console.error(`error: ${e.message}`);
     process.exit(1);
   }
 }
