@@ -2,6 +2,20 @@
 
 All changes to Tello Pilot. Generated automatically on every release.
 
+## [0.4.0](https://github.com/KAIKOAUGUSTIN/TelloPilot/compare/v0.3.1...v0.4.0) (2026-12-04)
+
+### Features
+
+- **ui:** English interface, no connect screen, plainer look ([2b511fd](https://github.com/KAIKOAUGUSTIN/TelloPilot/commit/2b511fda6d52398e1091a93ff392de848f668378))
+- **app:** Start the drone session on launch ([1b38dc2](https://github.com/KAIKOAUGUSTIN/TelloPilot/commit/1b38dc2c7bdbade214224fc994e4236075bbbdee))
+- **cli:** Connection check over the app protocol, in English ([03efd79](https://github.com/KAIKOAUGUSTIN/TelloPilot/commit/03efd795446861bf3685d37fcfe3adb0fa64106c))
+- **core:** Drop the official SDK and connect automatically on the drone's Wi-Fi ([f2f3d43](https://github.com/KAIKOAUGUSTIN/TelloPilot/commit/f2f3d43ecd7702b3f2aa55ebb4ae345d6658db2d))
+
+### Other changes
+
+- Workflows, release notes and changelog in English ([ec13623](https://github.com/KAIKOAUGUSTIN/TelloPilot/commit/ec136232aa328e90ebc343825ce3e04e0a2db196))
+- README in English with new screenshots ([3370864](https://github.com/KAIKOAUGUSTIN/TelloPilot/commit/337086483129104367475fe36facb5817fe989e1))
+
 ## [0.3.1](https://github.com/KAIKOAUGUSTIN/tello/compare/v0.3.0...v0.3.1) (2026-10-25)
 
 ### Fixes
