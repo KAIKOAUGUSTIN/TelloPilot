@@ -1,6 +1,6 @@
 ## Default Permission
 
-O plugin não expõe comandos ao frontend
+The plugin exposes no commands to the frontend
 
 ## Permission Table
 

@@ -1,6 +1,6 @@
 [package]
 name = "tauri-plugin-tello-mobile"
-description = "Ajustes nativos de Android e iOS para o Tello Pilot"
+description = "Native Android and iOS tweaks for Tello Pilot"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -295,10 +295,10 @@
       "type": "string",
       "oneOf": [
         {
-          "description": "O plugin não expõe comandos ao frontend",
+          "description": "The plugin exposes no commands to the frontend",
           "type": "string",
           "const": "default",
-          "markdownDescription": "O plugin não expõe comandos ao frontend"
+          "markdownDescription": "The plugin exposes no commands to the frontend"
         }
       ]
     }

@@ -1,6 +1,6 @@
 [package]
 name = "tello-client"
-description = "Cliente desktop para o drone Tello"
+description = "Tello Pilot app for desktop and mobile"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

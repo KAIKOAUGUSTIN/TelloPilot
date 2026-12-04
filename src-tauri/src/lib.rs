@@ -8,13 +8,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
+use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tello_core::mp4::Mp4Writer;
-use tello_core::net::{self, NetworkCheck};
-use tello_core::{
-    Action, Blackbox, Capabilities, Config, Drone, DroneEvent, Entry, Protocol, Safety, Sticks, VideoPolicy,
-};
+use tello_core::{Action, Blackbox, Config, Drone, DroneEvent, Entry, Safety, Sticks, VideoPolicy};
 
 type CmdResult<T> = Result<T, String>;
 type VideoChannel = Arc<Mutex<Option<Channel<InvokeResponseBody>>>>;
@@ -43,7 +40,7 @@ struct RecordingResult {
 }
 
 fn finish_recording(recording: &ActiveRecording) -> CmdResult<RecordingResult> {
-    let rec = recording.lock().unwrap().take().ok_or("nenhuma gravação em andamento")?;
+    let rec = recording.lock().unwrap().take().ok_or("no recording in progress")?;
     let info = rec.writer.finish().map_err(|e| e.to_string())?;
     Ok(RecordingResult {
         path: info.path.display().to_string(),
@@ -53,23 +50,15 @@ fn finish_recording(recording: &ActiveRecording) -> CmdResult<RecordingResult> {
 }
 
 fn current(state: &AppState) -> CmdResult<Arc<Drone>> {
-    state.drone.lock().unwrap().clone().ok_or_else(|| "não conectado".to_string())
+    state.drone.lock().unwrap().clone().ok_or_else(|| "not connected".to_string())
 }
 
+/// Começa (ou recomeça, se o endereço mudou) a sessão com o drone. Não bloqueia:
+/// o núcleo procura o drone em segundo plano e conecta quando o aparelho entra
+/// no Wi-Fi dele; o andamento chega à UI como `drone-event`.
 #[tauri::command]
-fn network_check(ip: String) -> CmdResult<NetworkCheck> {
-    let ip = ip.trim().parse().map_err(|_| format!("IP inválido: {ip}"))?;
-    Ok(net::check_network(ip))
-}
-
-#[tauri::command]
-async fn connect(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    protocol: Protocol,
-    mut config: Config,
-) -> CmdResult<Capabilities> {
-    // Fotos em alta resolução (modo App) vão para Imagens/Tello Pilot.
+async fn start(app: AppHandle, state: State<'_, AppState>, mut config: Config) -> CmdResult<()> {
+    // Fotos em alta resolução vão para Imagens/Tello Pilot.
     config.photo_dir = media_dir(&app, "photos").ok();
     // O relatório de cada voo fica junto dos logs.
     config.report_dir = media_dir(&app, "logs").ok();
@@ -97,24 +86,8 @@ async fn connect(
             let _ = emitter.emit("drone-event", &other);
         }
     });
-    let blackbox = state.blackbox.clone();
-    let drone =
-        tauri::async_runtime::spawn_blocking(move || Drone::connect_with_blackbox(config, protocol, sink, blackbox))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())?;
-    let caps = drone.caps();
+    let drone = Drone::start_with_blackbox(config, sink, state.blackbox.clone());
     *state.drone.lock().unwrap() = Some(Arc::new(drone));
-    Ok(caps)
-}
-
-#[tauri::command]
-async fn disconnect(state: State<'_, AppState>) -> CmdResult<()> {
-    let _ = finish_recording(&state.recording);
-    let drone = state.drone.lock().unwrap().take();
-    if let Some(d) = drone {
-        tauri::async_runtime::spawn_blocking(move || d.disconnect()).await.map_err(|e| e.to_string())?;
-    }
     Ok(())
 }
 
@@ -173,23 +146,11 @@ fn export_log(app: AppHandle, state: State<'_, AppState>, stamp: String) -> CmdR
     Ok(path.display().to_string())
 }
 
-/// Salva a captura do vídeo (PNG) enviada como corpo binário da chamada.
-#[tauri::command]
-fn save_snapshot(app: AppHandle, request: Request<'_>) -> CmdResult<String> {
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err("esperava o PNG como corpo binário".into());
-    };
-    let stamp = request.headers().get("x-stamp").and_then(|v| v.to_str().ok()).unwrap_or("foto");
-    let path = media_dir(&app, "photos")?.join(format!("tello-{}.png", sanitize(stamp)));
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-    Ok(path.display().to_string())
-}
-
 #[tauri::command]
 fn start_recording(app: AppHandle, state: State<'_, AppState>, stamp: String) -> CmdResult<String> {
     let mut slot = state.recording.lock().unwrap();
     if slot.is_some() {
-        return Err("já existe uma gravação em andamento".into());
+        return Err("a recording is already in progress".into());
     }
     let path = media_dir(&app, "videos")?.join(format!("tello-video-{}.mp4", sanitize(&stamp)));
     let writer = Mp4Writer::create(&path).map_err(|e| e.to_string())?;
@@ -209,7 +170,7 @@ fn open_folder(app: AppHandle, kind: String) -> CmdResult<()> {
     return open_path(&dir).map_err(|e| e.to_string());
     // No celular não há gerenciador de arquivos para abrir: a UI mostra uma dica.
     #[cfg(mobile)]
-    Err(format!("abra a pasta {} pelo gerenciador de arquivos do aparelho", dir.display()))
+    Err(format!("open the folder {} in the device's file manager", dir.display()))
 }
 
 /// Abre um relatório de voo no navegador. Só aceita HTML da pasta de logs.
@@ -218,12 +179,12 @@ fn open_report(app: AppHandle, path: String) -> CmdResult<()> {
     let logs = media_dir(&app, "logs")?.canonicalize().map_err(|e| e.to_string())?;
     let file = Path::new(&path).canonicalize().map_err(|e| e.to_string())?;
     if !file.starts_with(&logs) || !matches!(file.extension(), Some(ext) if ext == "html") {
-        return Err("relatório fora da pasta de logs".into());
+        return Err("the report is outside the logs folder".into());
     }
     #[cfg(desktop)]
     return open_path(&file).map_err(|e| e.to_string());
     #[cfg(mobile)]
-    Err(format!("abra {} pelo app Arquivos do aparelho", file.display()))
+    Err(format!("open {} in the device's Files app", file.display()))
 }
 
 #[derive(serde::Serialize)]
@@ -262,7 +223,7 @@ fn media_dir(app: &AppHandle, kind: &str) -> CmdResult<PathBuf> {
         "photos" => paths.picture_dir(),
         "videos" => paths.video_dir(),
         "logs" => paths.document_dir().map(|d| d.join(APP_DIR)),
-        _ => return Err(format!("pasta desconhecida: {kind}")),
+        _ => return Err(format!("unknown folder: {kind}")),
     }
     .map_err(|e| e.to_string())?;
     let dir = if kind == "logs" { base.join("logs") } else { base.join(APP_DIR) };
@@ -276,10 +237,10 @@ fn media_dir(app: &AppHandle, kind: &str) -> CmdResult<PathBuf> {
 #[cfg(mobile)]
 fn media_dir(app: &AppHandle, kind: &str) -> CmdResult<PathBuf> {
     let sub = match kind {
-        "photos" => "Fotos",
+        "photos" => "Photos",
         "videos" => "Videos",
         "logs" => "Logs",
-        _ => return Err(format!("pasta desconhecida: {kind}")),
+        _ => return Err(format!("unknown folder: {kind}")),
     };
     #[cfg(target_os = "android")]
     if let Some(dir) = android_public_dir(app, kind).filter(|d| std::fs::create_dir_all(d).is_ok()) {
@@ -310,7 +271,7 @@ fn android_public_dir(app: &AppHandle, kind: &str) -> Option<PathBuf> {
 fn sanitize(s: &str) -> String {
     let s: String = s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(40).collect();
     if s.is_empty() {
-        "sem-nome".into()
+        "untitled".into()
     } else {
         s
     }
@@ -371,9 +332,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            network_check,
-            connect,
-            disconnect,
+            start,
             action,
             set_sticks,
             set_safety,
@@ -382,7 +341,6 @@ pub fn run() {
             log_note,
             log_snapshot,
             export_log,
-            save_snapshot,
             start_recording,
             stop_recording,
             open_folder,
@@ -391,5 +349,5 @@ pub fn run() {
             land_and_quit,
         ])
         .run(tauri::generate_context!())
-        .expect("erro ao iniciar o Tello Pilot");
+        .expect("error while starting Tello Pilot");
 }

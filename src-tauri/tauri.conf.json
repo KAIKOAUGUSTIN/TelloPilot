@@ -32,8 +32,8 @@
     "active": true,
     "targets": "all",
     "category": "Utility",
-    "shortDescription": "Cliente para o drone Tello",
-    "longDescription": "Controle o drone Tello pelo computador ou celular com vídeo ao vivo, telemetria, toque, mouse, teclado e controle Xbox.",
+    "shortDescription": "Client for the Tello drone",
+    "longDescription": "Fly the Tello drone from your computer or phone, with live video, telemetry and touch, mouse, keyboard or Xbox controller input.",
     "copyright": "Kaio Augusto — GPL-3.0",
     "icon": [
       "icons/32x32.png",

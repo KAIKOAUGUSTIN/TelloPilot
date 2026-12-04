@@ -4,7 +4,7 @@
 <dict>
 	<!-- Sem esta descrição o iOS bloqueia o UDP para o drone (192.168.10.1). -->
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>O Tello Pilot conversa com o drone pela rede Wi-Fi dele.</string>
+	<string>Tello Pilot talks to the drone over its Wi-Fi network.</string>
 
 	<!-- Fotos, vídeos e logs aparecem no app Arquivos, em "Tello Pilot". -->
 	<key>UIFileSharingEnabled</key>
